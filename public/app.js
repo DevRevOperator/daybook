@@ -1,7 +1,8 @@
 import { dateKey, dateInTimeZone, addDays, parseDate, validateState, reorderItem, moveList, moveTask, isInboxTask, taskOrder, tasksInList, unlinkLists } from './model.js';
 import { preferencesMarkup, syncPreferences, mascotSVG } from './preferences.js';
 
-import { isCloud, initializeStorage, plannerFetch, captureDraftKey, signOut, accountLabel } from './storage.js';
+import { isCloud, initializeStorage, plannerFetch, captureDraftKey, signOut, restartSignIn, accountLabel } from './storage.js';
+import { withDeadline, cloudStartupError } from './auth.js';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
@@ -909,7 +910,7 @@ setInterval(() => { if (state && !document.hidden && !dialog.open && !document.a
 
 try {
   await initializeStorage();
-  const result = await request('/api/state');
+  const result = await (isCloud ? withDeadline(request('/api/state')) : request('/api/state'));
   state = result.state;
   revision = result.revision;
   viewStart = addDays(todayKey(), state.settings.startYesterday ? -1 : 0);
@@ -917,6 +918,7 @@ try {
   render();
   if (new URL(location.href).searchParams.get('capture') === '1') { window.history.replaceState({}, '', location.pathname); captureDialog(); }
 } catch (error) {
-  app.innerHTML = `<div class="loading"><div><h2>Daybook couldn’t open</h2><p>${escape(error.message)}</p><p class="hint">${isCloud ? 'Check your connection and make sure you signed in with your approved email address.' : 'Start Daybook.command launches the local server. Reload this page once it’s running.'}</p><button class="primary" id="retry">Try again</button>${isCloud ? '<button class="secondary" data-action="sign-out">Sign out</button>' : ''}</div></div>`;
+  app.innerHTML = `<div class="loading"><div><h2>Daybook couldn’t open</h2><p role="alert">${escape(isCloud ? cloudStartupError(error) : error.message)}</p><p class="hint">${isCloud ? 'Signing in again resets only this browser’s login. Your saved tasks and capture drafts are kept.' : 'Start Daybook.command launches the local server. Reload this page once it’s running.'}</p><button class="primary" id="retry">Try again</button>${isCloud ? '<button class="secondary" id="restart-sign-in">Sign in again</button>' : ''}</div></div>`;
   document.querySelector('#retry').onclick = () => location.reload();
+  if (isCloud) document.querySelector('#restart-sign-in').onclick = restartSignIn;
 }

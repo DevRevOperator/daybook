@@ -1,6 +1,6 @@
 import config from './config.js';
 import { CloudStore } from './cloud-store.js';
-import { signInRedirect, callbackError, clearAuthCallback, signInError } from './auth.js';
+import { signInRedirect, callbackError, clearAuthCallback, signInError, authStorageKey, clearSavedSignIn, createBoundedFetch, restoreCloudSession } from './auth.js';
 
 export const isCloud = config.mode === 'cloud';
 let client;
@@ -15,14 +15,16 @@ export async function initializeStorage() {
   if (!config.supabaseUrl || !config.publishableKey) throw new Error('Cloud setup is incomplete. Configure the Supabase project before deploying.');
   const redirectError = callbackError(location.href);
   const { createClient } = await import('./vendor/supabase.js');
-  client = createClient(config.supabaseUrl, config.publishableKey, { auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: `daybook.auth.${new URL(config.supabaseUrl).hostname}` } });
+  client = createClient(config.supabaseUrl, config.publishableKey, {
+    global: { fetch: createBoundedFetch(fetch.bind(globalThis)) },
+    auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: authStorageKey(config.supabaseUrl) }
+  });
   // The browser SDK exchanges the PKCE code during initialization, including on Pages.
-  const { error: initializationError } = await client.auth.initialize();
+  const restored = await restoreCloudSession(client.auth);
   history.replaceState(history.state, '', clearAuthCallback(location.href));
-  const { data, error } = await client.auth.getSession();
-  if (error) throw error;
-  let session = data.session;
-  if (!session) session = await showSignIn(redirectError || initializationError);
+  let session = restored.session;
+  // Waiting for the person to sign in has no deadline; only network startup does.
+  if (!session) session = await showSignIn(redirectError || restored.error);
   user = session.user;
   store = new CloudStore(client);
   if (sessionStorage.getItem('daybook.captureAfterSignIn') === '1') {
@@ -74,6 +76,14 @@ export async function signOut() {
   const { error } = await client.auth.signOut({ scope: 'local' });
   if (error) throw error;
   location.reload();
+}
+
+export function restartSignIn() {
+  if (!isCloud) return;
+  // A stuck SDK initialization can also block signOut(). A fresh page and the
+  // project's local login keys provide recovery without a network request.
+  clearSavedSignIn(localStorage, authStorageKey(config.supabaseUrl));
+  location.replace(clearAuthCallback(location.href));
 }
 
 export function accountLabel() { return escape(user?.email || 'Your account'); }

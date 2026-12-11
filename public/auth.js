@@ -30,3 +30,54 @@ export function signInError(error) {
   // Avoid rendering raw provider messages or URL parameters in the sign-in page.
   return 'We couldn’t finish signing in. Check your connection and try again with your approved Google account.';
 }
+
+export const authStorageKey = supabaseUrl => `daybook.auth.${new URL(supabaseUrl).hostname}`;
+
+export function clearSavedSignIn(storage, key) {
+  // Clear only this project's login. Capture drafts and planner data are unrelated.
+  for (const suffix of ['', '-code-verifier', '-user']) storage.removeItem(key + suffix);
+}
+
+export function withDeadline(operation, timeoutMs = 15000) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error('Daybook’s cloud service took too long to respond. Please try again.');
+      error.code = 'daybook_timeout';
+      reject(error);
+    }, timeoutMs);
+  });
+  return Promise.race([operation, timeout]).finally(() => clearTimeout(timer));
+}
+
+export function createBoundedFetch(fetcher, timeoutMs = 12000) {
+  return async (input, init = {}) => {
+    const controller = new AbortController();
+    const signal = init.signal || input?.signal;
+    const abort = () => controller.abort(signal.reason);
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetcher(input, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+    }
+  };
+}
+
+export function restoreCloudSession(auth, timeoutMs = 15000) {
+  return withDeadline((async () => {
+    const { error: initializationError } = await auth.initialize();
+    const { data, error } = await auth.getSession();
+    if (error) throw error;
+    return { session: data.session, error: initializationError };
+  })(), timeoutMs);
+}
+
+export function cloudStartupError(error) {
+  if (error?.code === 'daybook_timeout') return 'Daybook’s cloud service took too long to respond. Please try again.';
+  if (error?.status === 403) return 'This account doesn’t have access to Daybook. Sign in with your approved Google account.';
+  return 'We couldn’t connect to your cloud planner. Try again, or sign in again if your saved session isn’t working.';
+}
