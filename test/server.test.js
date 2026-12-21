@@ -31,6 +31,7 @@ test('API persists across restarts, rejects stale writes, and protects imports',
     await start();
     const original = await get();
     original.state.name = 'Persisted planner';
+    original.state.habits = [{ id:'walk', name:'Walk', schedules:[{from:'2026-11-27',days:[5],paused:false}], completed:['2026-11-27'] }];
     Object.assign(original.state.settings, { bulletStyle: 'square', celebrationStyle: 'cat', startYesterday: true, accent: '#c9ae36', theme: 'system', days: 7 });
     const savedResponse = await put(original);
     assert.equal(savedResponse.status, 200);
@@ -55,6 +56,7 @@ test('API persists across restarts, rejects stale writes, and protects imports',
     await start();
     assert.equal((await get()).state.name, 'Restored planner');
     assert.deepEqual((await get()).state.settings, original.state.settings);
+    assert.deepEqual((await get()).state.habits, original.state.habits);
     const beforeCapture = await get();
     const capture = payload => fetch(`${base}/api/capture`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const captured = { id: 'capture-00000000-0000-4000-8000-000000000001', title: 'Captured outside the browser' };

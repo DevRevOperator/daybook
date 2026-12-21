@@ -43,11 +43,24 @@ test('cloud database isolates accounts and protects revisioned saves, captures, 
       assert.equal(stale.revision,saved.revision);
       await assert.rejects(db.query('update public.daybook_planners set revision = 0'),/permission denied/);
     });
+    await t.test('habit history syncs through the private planner and survives a stale task save', async () => {
+      const current = await store.load();
+      const next = structuredClone(current.state);
+      next.habits.push({id:'reading',name:'Read',schedules:[{from:'2026-11-27',days:[5],paused:false}],completed:['2026-11-27']});
+      const saved = await store.handle('/api/state', {method:'PUT', body: JSON.stringify({revision:current.revision,state:next})});
+      assert.equal(saved.status, 200);
+      const stale = await store.handle('/api/state', {method:'PUT', body: JSON.stringify(current)});
+      assert.equal(stale.status, 409);
+      assert.deepEqual(stale.body.state.habits, next.habits);
+      assert.deepEqual((await store.load()).state.habits, next.habits);
+      assert.deepEqual((await store.handle('/api/export')).body.state.habits, next.habits);
+    });
     await t.test('capture retries add exactly one task and preserve a concurrent edit', async () => {
       const capture={capture_id:'capture-00000000-0000-4000-8000-000000000010',capture_title:'Inbox task',capture_notes:'A note'};
       const added=await rpc('daybook_capture',capture);const retry=await rpc('daybook_capture',capture);
       assert.equal(added.created,true);assert.equal(retry.created,false);assert.equal(retry.state.tasks.length,1);
       assert.equal(retry.state.name,'Alice planner');assert.equal(retry.state.tasks[0].date,null);
+      assert.deepEqual(retry.state.habits[0].completed,['2026-11-27']);
       await assert.rejects(rpc('daybook_capture',{...capture,capture_title:'Changed retry'}),/different text/);
       await assert.rejects(rpc('daybook_capture',{...capture,capture_id:'invalid'}),/1–1,000/);
     });
@@ -57,6 +70,7 @@ test('cloud database isolates accounts and protects revisioned saves, captures, 
       const list=await rpc('daybook_list_backups');assert.ok(list.some(b=>b.reason==='before-import'));
       const before=list.find(b=>b.reason==='before-import');
       const backup=await rpc('daybook_get_backup',{backup_id:before.id});assert.equal(backup.state.tasks[0].title,'Inbox task');
+      assert.deepEqual(backup.state.habits[0].completed,['2026-11-27']);
       await login(bob);assert.equal((await rpc('daybook_load')).state,null);
       assert.equal((await db.query('select * from public.daybook_planners')).rows.length,0);
       assert.equal((await db.query('select * from public.daybook_backups')).rows.length,0);

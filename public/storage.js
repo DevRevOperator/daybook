@@ -29,9 +29,13 @@ export async function initializeStorage() {
   store = new CloudStore(client);
   if (sessionStorage.getItem('daybook.captureAfterSignIn') === '1') {
     sessionStorage.removeItem('daybook.captureAfterSignIn');
-    const url = new URL(location.href); url.searchParams.set('capture', '1');
+    const url = new URL(location.href); url.searchParams.set('capture', '1'); url.hash = '';
     history.replaceState(history.state, '', url);
+  } else if (sessionStorage.getItem('daybook.habitsAfterSignIn') === '1') {
+    // Keep the OAuth redirect at the approved root. Only restore this fixed view.
+    history.replaceState(history.state, '', '#habits');
   }
+  sessionStorage.removeItem('daybook.habitsAfterSignIn');
   // Never keep the previous user's tasks visible after signing out or switching accounts.
   client.auth.onAuthStateChange((event, next) => {
     if (event === 'SIGNED_OUT' || (next?.user && next.user.id !== user.id)) location.reload();
@@ -47,7 +51,9 @@ function showSignIn(initialError) {
     button.onclick = async () => {
       button.disabled = true; status.textContent = 'Opening Google…';
       try {
-        if (new URL(location.href).searchParams.get('capture') === '1') sessionStorage.setItem('daybook.captureAfterSignIn', '1');
+        const capture = new URL(location.href).searchParams.get('capture') === '1';
+        sessionStorage.setItem('daybook.captureAfterSignIn', capture ? '1' : '0');
+        sessionStorage.setItem('daybook.habitsAfterSignIn', location.hash === '#habits' ? '1' : '0');
         const { error } = await client.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: signInRedirect(location.href), queryParams: { prompt: 'select_account' } } });
         if (error) throw error;
       } catch (error) { status.textContent = signInError(error); button.disabled = false; }

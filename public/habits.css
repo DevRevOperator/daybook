@@ -1,0 +1,132 @@
+/* Shared section navigation stays independent of the planner's day controls. */
+.topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.topbar .brand { position: static; transform: none; padding: 0; max-width: 40%; min-width: 0; }
+.topbar .nav { justify-self: end; }
+.section-switch { display: flex; background: var(--shelf); border: 1px solid var(--line); padding: 3px; border-radius: 10px; }
+.section-switch a {
+  display: flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 17px;
+  border-radius: 7px; color: var(--muted); text-decoration: none; font-size: 13px; font-weight: 500;
+}
+.section-switch a:hover { color: var(--ink); }
+.section-switch a[aria-current] { color: var(--ink); background: var(--paper); box-shadow: 0 1px 4px #1013271a; }
+.section-switch a[aria-current] svg { color: var(--accent); }
+.section-switch svg, .habits-page button:not(.habit-date) svg, .habit-details svg {
+  width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.habits-page, #habit-form, #habit-history { --habit-accent: color-mix(in srgb, var(--accent), var(--ink) 12%); }
+.dark :is(.habits-page, #habit-form, #habit-history) { --habit-accent: color-mix(in srgb, var(--accent), white 40%); }
+.habits-page {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(310px, 36%); gap: clamp(40px, 7cqw, 94px);
+  width: min(960px, 90%); margin: clamp(30px, 6vh, 80px) auto 0; padding-bottom: 100px;
+}
+.habit-page-head, .habit-progress, .habit-row, .habit-details, .habit-streak, .habit-month-title,
+.habit-totals, .habit-month-summary, .new-habit, .manage-habits { display: flex; align-items: center; }
+.habit-page-head { justify-content: space-between; gap: 12px; }
+.habit-page-head .date-label { margin-bottom: 6px; white-space: normal; }
+.habit-page-head h1 { font: 600 38px/1.05 'Chip Display', sans-serif; margin: 0; text-transform: uppercase; }
+.new-habit { gap: 7px; white-space: nowrap; padding: 10px 15px 10px 12px; }
+.new-habit:hover { filter: brightness(1.09); }
+.habit-progress { margin: 24px 0 16px; gap: 18px; font-size: 13px; color: var(--muted); }
+.habit-progress progress { flex: 1; min-width: 0; height: 5px; border: 0; border-radius: 10px; overflow: hidden; appearance: none; background: var(--line); }
+.habit-progress progress::-webkit-progress-bar { background: var(--line); }
+.habit-progress progress::-webkit-progress-value { background: var(--accent); border-radius: 10px; }
+.habit-progress progress::-moz-progress-bar { background: var(--accent); }
+.habit-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.habit-row { border-bottom: 1px solid var(--line); min-height: calc(2 * var(--row) + 6px); }
+.no-lines :is(.habit-list, .habit-row) { border-color: transparent; }
+.habit-toggle { flex: none; width: 48px; height: 52px; margin-left: -9px; display: grid; place-items: center; padding: 0; }
+.habit-toggle span { display: grid; place-items: center; border: 1.5px solid color-mix(in srgb, var(--muted) 60%, var(--line)); width: 25px; height: 25px; border-radius: 50%; color: transparent; }
+.habit-toggle:not(:disabled):hover span { border-color: var(--accent); color: var(--habit-accent); }
+.habit-toggle[aria-checked="true"] span, .habit-toggle[aria-checked="true"]:hover span { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.habits-page .habit-toggle svg { stroke-width: 2.7; }
+.habit-details { width: 100%; min-width: 0; gap: 14px; text-align: left; padding: 13px 0; }
+.habit-details > svg { color: var(--muted); opacity: .65; }
+.habit-details:hover > svg, .habit-details:hover .habit-name { color: var(--habit-accent, var(--accent)); opacity: 1; }
+.habit-name { flex: 1; min-width: 0; font-size: calc(var(--text) + 2px); font-weight: 500; overflow-wrap: anywhere; }
+.habit-name small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.habit-streak { color: var(--habit-accent); gap: 4px; font-size: 13px; font-weight: 600; }
+.manage-habits { margin: 16px 0 0 -9px; gap: 3px; }
+.habit-intro { margin: 30px 0 0; padding: 34px 8px; text-align: center; border-block: 1px solid var(--line); }
+.habit-intro > svg { color: var(--habit-accent); margin-bottom: 15px; }
+.habit-intro h2 { text-transform: none; font-size: 26px; }
+.habit-intro p, .habit-rest { color: var(--muted); line-height: 1.6; margin: 7px 0 23px; }
+.habit-rest { border-block: 1px solid var(--line); margin: 30px 0 0; padding: 45px 0; text-align: center; }
+.habit-intro div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.habit-intro button { padding: 8px 12px; border-radius: 20px; }
+.habit-intro button:hover { background: var(--hover); }
+
+/* The same month grid works for the whole day or one habit's history. */
+.habit-month { padding: 19px 21px 22px; border-radius: 15px; background: var(--shelf); }
+.habit-month-title { margin: 0 0 12px 6px; }
+.habit-month-title strong { flex: 1; font-size: 16px; font-weight: 600; }
+.habit-dates, .habit-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.habit-dates { row-gap: 4px; }
+.habit-dates > span { text-align: center; padding: 8px 0; color: var(--muted); font-size: 11px; font-weight: 500; }
+.habit-date { position: relative; display: grid; place-items: center; padding: 0; aspect-ratio: 1; width: 100%; border-radius: 9px; font-size: 13px; }
+.habit-date:first-of-type { grid-column: var(--start); }
+.habit-date:hover:not(:disabled) { background: var(--hover); }
+.habit-date.selected, .habit-date.selected:hover { background: color-mix(in srgb, var(--accent) 12%, var(--paper)); color: var(--habit-accent); font-weight: 600; }
+.habit-date.selected { box-shadow: inset 0 0 0 1.5px var(--habit-accent); }
+.habit-date span { width: 83%; aspect-ratio: 1; position: relative; display: grid; place-items: center; border-radius: 50%; }
+.habit-date[aria-current] { color: var(--habit-accent); font-weight: 700; }
+.habit-date[aria-current]:not(.selected)::after { content: ''; position: absolute; bottom: 0; width: 4px; height: 4px; background: var(--habit-accent); border-radius: 50%; }
+.habit-date svg { position: absolute; width: 100%; height: 100%; inset: 0; fill: none; stroke: color-mix(in srgb, var(--muted) 27%, transparent); stroke-width: 2.4; transform: rotate(-90deg); }
+.habit-date circle + circle { stroke: var(--habit-accent); stroke-linecap: round; }
+.habit-date.filled span { color: var(--accent-ink); background: var(--accent); }
+.habit-date.filled svg { display: none; }
+.habit-month-summary, .habit-totals { justify-content: space-between; font-size: 13px; }
+.habit-month-summary { margin: 16px 5px 0; border-top: 1px solid var(--line); padding-top: 16px; }
+.habit-month-summary strong { color: var(--habit-accent); }
+.habit-caption { margin: 15px 14px; font-size: 12px; line-height: 1.6; color: var(--muted); text-align: center; }
+.habit-totals { margin: 28px 0 14px; font-weight: 500; }
+.habit-manage-row { border-bottom: 1px solid var(--line); }
+.habit-repeat { border: 0; padding: 0; margin: 0 0 22px; min-width: 0; }
+.habit-presets { display: flex; gap: 4px; margin: 0 0 12px -6px; }
+.habit-presets button { padding: 6px 9px; font-size: 12px; }
+.habit-presets [aria-pressed="true"] { color: var(--habit-accent); background: var(--shelf); font-weight: 600; }
+.habit-week { gap: 6px; }
+.habit-week label { position: relative; }
+.habit-week input { position: absolute; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.habit-week span { display: grid; place-items: center; aspect-ratio: 1; border-radius: 50%; background: var(--shelf); font-size: 13px; }
+.habit-week input:checked + span { background: var(--accent); color: var(--accent-ink); }
+.habit-week input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.habit-archive { margin-right: auto; padding-left: 0; }
+.habit-error { color: #bc4553; font-size: 13px; }
+#habit-form[aria-busy="true"], #habit-history[aria-busy="true"] { pointer-events: none; opacity: .65; }
+
+@container (max-width: 1000px) {
+  .topbar { gap: 8px; }
+  .topbar .nav { gap: 1px; }
+  .topbar .nav .icon { width: 28px; }
+  .section-switch a { padding: 8px 12px; }
+}
+@container (max-width: 750px) {
+  .topbar { grid-template-columns: 1fr auto; height: auto; row-gap: 10px; padding: 14px 18px 6px; }
+  .topbar .brand { max-width: 48%; font-size: 17px; }
+  .topbar .top-left { gap: 1px; }
+  .topbar .nav { grid-column: 1 / -1; justify-self: center; gap: 5px; }
+  .topbar .nav .icon { width: 36px; }
+  .section-switch a { padding: 8px 11px; }
+  .habits-page { grid-template-columns: 1fr; gap: 30px; margin-top: 22px; width: min(90%, 510px); }
+  .habits-page aside { width: min(100%, 390px); margin: 0 auto; }
+  .habit-page-head h1 { font-size: 32px; }
+  #app > footer { padding: 0 10px; }
+}
+@container (max-width: 450px) {
+  .topbar .divider, .section-switch svg { display: none; }
+  .topbar .brand { margin-right: 5px; }
+  .topbar .top-left .icon { width: 29px; }
+  .habit-month { padding: 12px; }
+  .habit-intro { padding-inline: 0; }
+  .habit-intro button { padding: 7px 10px; font-size: 12px; }
+  .new-habit { padding: 10px; }
+  #app > footer { gap: 0; padding-inline: 6px; }
+  .footer-left, .footer-right, .view-switch { gap: 0; }
+  .view-switch .divider { margin: 0 2px; }
+}
+@container (max-width: 360px) {
+  #app > footer .icon { width: 27px; }
+  .view-switch button { width: 25px; }
+  .section-switch a { padding-inline: 8px; }
+}

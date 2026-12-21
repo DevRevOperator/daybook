@@ -22,6 +22,10 @@ Open <http://127.0.0.1:4399>. Keep the terminal running while using the app. Con
 
 ## Included
 
+- A separate [Habits tab](https://devrevoperator.github.io/daybook/#habits) with a daily checklist and monthly progress calendar. Choose **New habit** or press **N**, then pick a start date and repeat days. Select an earlier date to fill in a check-in. Click a habit name to edit its schedule or see its history.
+- Streaks count consecutive scheduled days. Rest days and archived periods are excluded. An unchecked day only breaks a streak once that day ends. Schedule edits apply today, or tomorrow if already checked. Use **Manage habits** to see all routines or restore an archived one.
+- Habits share the planner’s sync, undo, export, and backup features. Earlier backups without a habits field leave your habits intact when imported. Check-ins never generate tasks or roll over.
+
 - Daily planner with 1, 3, 5, and 7-day views, date picker, Today, and day/page navigation.
 - Quick entry, inline editing, completion, notes in a right-side panel, highlights, search, and up to 50 undo/redo steps per session.
 - Drag tasks between dates and undated lists, and reorder them within a destination.

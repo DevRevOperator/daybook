@@ -61,6 +61,7 @@ export function newState(today = dateKey()) {
     ],
     tasks: [],
     rules: [],
+    habits: [],
     settings: { days: 5, autoRollover: true, showCompleted: true, lines: true, celebrations: true, celebrationStyle: 'confetti', bulletStyle: 'plain', theme: 'light', accent: '#3158c9', size: 'medium', spacing: 'comfortable', startYesterday: false },
     lastRollover: today
   };
@@ -151,6 +152,51 @@ export function maintain(state, today, through = addDays(today, 35)) {
   return before !== JSON.stringify(state);
 }
 
+// A habit has a timeline of schedules. Only completed days need a record.
+// Recurrence generation and task rollover never visit this collection.
+export function habitSchedule(habit, day) {
+  return habit.schedules.findLast(schedule => schedule.from <= day);
+}
+
+export function habitDue(habit, day) {
+  const schedule = habitSchedule(habit, day);
+  return Boolean(schedule && !schedule.paused && schedule.days.includes(parseDate(day).getDay()));
+}
+
+export function changeHabitSchedule(habit, today, days, paused = false) {
+  const current = habit.schedules.at(-1);
+  if (current.paused === paused && days.length === current.days.length && days.every(day => current.days.includes(day))) return;
+  // Keep a checked day on its original schedule even when switching to rest days.
+  const effective = habit.completed.includes(today) ? addDays(today, 1) : today;
+  const from = habit.schedules[0].from > effective ? habit.schedules[0].from : effective;
+  habit.schedules = habit.schedules.filter(schedule => schedule.from < from);
+  habit.schedules.push({ from, days, paused });
+}
+
+export function setHabitDone(habit, day, today, done) {
+  if (!validDate(day) || day > today || !habitDue(habit, day)) {
+    throw new Error('Choose a scheduled habit on or before today.');
+  }
+  if (done && !habit.completed.includes(day)) habit.completed.push(day);
+  if (!done) habit.completed = habit.completed.filter(date => date !== day);
+}
+
+export function habitStreak(habit, today) {
+  const completed = new Set(habit.completed);
+  let streak = 0;
+  for (let day = today; day >= habit.schedules[0].from; day = addDays(day, -1)) {
+    const schedule = habitSchedule(habit, day);
+    if (schedule.paused) {
+      day = schedule.from;
+      continue;
+    }
+    if (!schedule.days.includes(parseDate(day).getDay())) continue;
+    if (completed.has(day)) streak++;
+    else if (day !== today) break;
+  }
+  return streak;
+}
+
 export function validateState(state) {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   const text = (value, max = 500) => typeof value === 'string' && value.length <= max;
@@ -183,6 +229,24 @@ export function validateState(state) {
     check(!rule.generatedThrough || validDate(rule.generatedThrough), 'Invalid generated date.');
     check(Array.isArray(rule.weekdays) && rule.weekdays.every(day => Number.isInteger(day) && day >= 0 && day <= 6) && (rule.frequency !== 'weekly' || rule.weekdays.length > 0), 'Choose at least one weekday.');
     check(Array.isArray(rule.excludedDates) && rule.excludedDates.every(validDate) && typeof rule.paused === 'boolean', 'Invalid recurring exceptions.');
+  }
+  // Older planners and backups predate Habits. Keep them readable without
+  // writing a migration into the user's planner simply for opening the app.
+  if (state.habits !== undefined) {
+    const habits = state.habits;
+    check(Array.isArray(habits) && habits.length <= 1000 && habits.every(habit => habit && id(habit.id)) && unique(habits), 'Invalid habit identifiers.');
+    for (const habit of habits) {
+      check(text(habit.name, 120) && habit.name.trim(), 'Give the habit a name.');
+      check(Array.isArray(habit.schedules) && habit.schedules.length > 0, 'Missing habit schedule.');
+      let previous = '';
+      for (const schedule of habit.schedules) {
+        check(validDate(schedule?.from) && schedule.from > previous && typeof schedule.paused === 'boolean', 'Invalid habit schedule.');
+        const days = schedule.days;
+        check(Array.isArray(days) && days.length && days.length <= 7 && days.every(day => Number.isInteger(day) && day >= 0 && day <= 6) && new Set(days).size === days.length, 'Choose valid weekdays for the habit.');
+        previous = schedule.from;
+      }
+      check(Array.isArray(habit.completed) && new Set(habit.completed).size === habit.completed.length && habit.completed.every(day => validDate(day) && habitDue(habit, day)), 'Invalid habit check-ins.');
+    }
   }
   const s = state.settings;
   if (s?.timeZone !== undefined) {
