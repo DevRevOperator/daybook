@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newState, maintain, validateState, habitDue, changeHabitSchedule, setHabitDone, habitStreak } from '../public/model.js';
+import { newState, maintain, validateState, habitDue, changeHabitSchedule, setHabitDone, habitStreak, habitPeriod, moveHabit } from '../public/model.js';
 import { habitPage, habitHistory, habitForm, habitManager, shiftMonth } from '../public/habits.js';
 
 const weekdays = [1, 2, 3, 4, 5];
@@ -11,6 +11,58 @@ const monday = '2026-11-30';
 const tuesday = '2026-12-01';
 const reading = (days = weekdays) => ({
   id: 'reading', name: 'Read 10 pages', schedules: [{ from: friday, days, paused: false }], completed: []
+});
+
+test('an older habit stays in Other without changing saved data or its position', () => {
+  const habit = reading();
+  assert.equal(habitPeriod(habit), 'other');
+  assert.match(habitForm(habit, '', friday, friday), /value="other" selected/);
+  assert.match(habitPage([habit], friday, friday), /data-period="other"/);
+  assert.doesNotMatch(habitPage([habit], friday, friday), /data-period="morning"/);
+  assert.match(habitManager([habit]), /data-period="morning"/);
+  assert.equal(habit.period, undefined);
+  for (const period of ['breakfast', '__proto__', null, ['night']]) {
+    assert.throws(() => validateState({ ...newState(), habits: [{ ...habit, period }] }), /time of day/);
+  }
+});
+
+test('every day uses one routine order even if a hidden habit falls between two visible ones', () => {
+  const habits = [
+    { ...reading(daily), id: 'water', period: 'morning' },
+    { ...reading([6, 0]), id: 'run', period: 'morning' },
+    { ...reading(daily), id: 'walk', period: 'morning' },
+    { ...reading(daily), period: 'night' }
+  ];
+  const visible = date => [...habitPage(habits, date, friday).matchAll(/data-habit="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(visible(friday), ['water', 'walk', 'reading']);
+  moveHabit(habits, 'walk', 'morning', 'water');
+  assert.deepEqual(visible(friday), ['walk', 'water', 'reading']);
+  assert.deepEqual(visible(saturday), ['walk', 'water', 'run', 'reading']);
+  moveHabit(habits, 'reading', 'morning', 'walk', true);
+  assert.deepEqual(visible(monday), ['walk', 'reading', 'water']);
+  assert.deepEqual(visible(saturday), ['walk', 'reading', 'water', 'run']);
+  moveHabit(habits, 'walk', 'afternoon');
+  assert.deepEqual(visible(saturday), ['reading', 'water', 'run', 'walk']);
+  const before = structuredClone(habits);
+  assert.throws(() => moveHabit(habits, 'water', 'night', 'walk'), /destination/);
+  assert.throws(() => moveHabit(habits, 'water', 'night', 'gone'), /destination/);
+  assert.deepEqual(habits, before);
+});
+
+test('section moves survive a backup round trip, rollover, archiving and restoring a checked habit', () => {
+  const state = newState(friday);
+  const habit = reading();
+  setHabitDone(habit, friday, friday, true);
+  state.habits = [habit, { ...reading(), id: 'other', period: 'evening' }];
+  moveHabit(state.habits, habit.id, 'evening');
+  changeHabitSchedule(habit, saturday, weekdays, true);
+  changeHabitSchedule(habit, monday, weekdays);
+  const after = validateState(JSON.parse(JSON.stringify(state)));
+  maintain(after, monday);
+  assert.deepEqual(after.habits.map(item => item.id), ['other', 'reading']);
+  assert.equal(after.habits[1].period, 'evening');
+  assert.equal(habitStreak(after.habits[1], monday), 1);
+  assert.deepEqual(after.habits[1].completed, [friday]);
 });
 
 test('habit check-ins are independent of tasks, rollover and recurring schedules', () => {

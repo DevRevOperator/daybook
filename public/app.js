@@ -1,8 +1,9 @@
 import { escape, weekdayNames, formatDate, icon, iconButton } from './ui.js';
 import { habitPage, habitManager, habitHistory, habitForm, setupWeekdays, scheduleHint } from './habits.js';
+import { installHabitOrder } from './habit-order.js';
 import {
   dateKey, dateInTimeZone, addDays, parseDate, validDate, validateState, reorderItem, moveList,
-  moveTask, isInboxTask, taskOrder, tasksInList, unlinkLists, changeHabitSchedule
+  moveTask, isInboxTask, taskOrder, tasksInList, unlinkLists, changeHabitSchedule, moveHabit, habitPeriod, habitPeriods
 } from './model.js';
 import { habitCheckIn, savePlannerChange } from './sync.js';
 import { preferencesMarkup, syncPreferences, mascotSVG } from './preferences.js';
@@ -35,6 +36,19 @@ const undoStack = [];
 const redoStack = [];
 const uid = () => crypto.randomUUID();
 const clone = value => structuredClone(value);
+const habitOrder = installHabitOrder(async (id, period, targetId, after, focus) => {
+  const inManager = dialog.open && Boolean(dialog.querySelector('.habit-manager'));
+  const previous = state.habits.find(item => item.id === id);
+  const label = habitPeriod(previous) === period ? 'Habit reordered' : `Moved to ${habitPeriods[period]}`;
+  const saved = await commit({ type: 'move-habit', id, period, targetId, after }, inManager ? null : label);
+  const root = inManager ? dialog : app;
+  const status = root.querySelector('.habit-move-status');
+  if (status) {
+    status.textContent = saved ? label : toastElement.textContent;
+    if (saved) setTimeout(() => { status.textContent = ''; }, 2200);
+  }
+  if (saved && focus) root.querySelector(`[data-habit="${id}"] .habit-handle`)?.focus();
+});
 function toast(message, undo = false) {
   clearTimeout(toastTimer);
   toastElement.innerHTML = `${escape(message)}${undo ? '<button data-action="undo">Undo</button>' : ''}`;
@@ -138,7 +152,7 @@ function commit(change, message, options = {}) {
         redoStack.length = 0;
       }
       render();
-      if (message) toast(message, options.history !== false);
+      if (message && before) toast(message, options.history !== false);
       return true;
     } catch (error) {
       saveError = true;
@@ -203,6 +217,7 @@ function taskZone(location, tasks) {
 
 function render() {
   if (!state) return;
+  habitOrder.cancel();
   if (app.querySelector('.planner')) taskDrafts = [...app.querySelectorAll('[data-entry]')].filter(input => input.value).map(input => [input.dataset.entry, input.value]);
   const habitFocus = document.activeElement?.dataset;
   const focused = document.activeElement?.dataset.entry;
@@ -260,6 +275,9 @@ function render() {
     app.querySelector(`[data-action="habit-toggle"][data-id="${habitFocus.id}"]`)?.focus({ preventScroll: true });
   }
   if (dialog.open) updateHabitHistory?.();
+  if (dialog.open && dialog.querySelector('.habit-manager')) {
+    dialog.querySelector('.dialog-body').innerHTML = habitManager(state.habits || []);
+  }
   updateStatus();
 }
 
@@ -299,9 +317,9 @@ function openDialog(title, body, drawer = false) {
   return dialog.querySelector('.dialog-body');
 }
 
-function habitDialog(id, name) {
+function habitDialog(id, name, period) {
   const habit = state.habits?.find(item => item.id === id);
-  const body = openDialog(habit ? 'Habit details' : 'New habit', habitForm(habit, name, habitDay, todayKey()), true);
+  const body = openDialog(habit ? 'Habit details' : 'New habit', habitForm(habit, name, habitDay, todayKey(), period), true);
   const form = body.querySelector('form');
   const error = form.querySelector('.habit-error');
   setupWeekdays(form);
@@ -311,6 +329,7 @@ function habitDialog(id, name) {
     const data = new FormData(form);
     const title = data.get('title').trim();
     const days = data.getAll('weekday').map(Number);
+    const nextPeriod = data.get('period');
     if (!title) {
       error.textContent = 'Give the habit a name.';
       form.elements.title.focus();
@@ -323,8 +342,9 @@ function habitDialog(id, name) {
         const item = next.habits.find(item => item.id === id);
         item.name = title;
         changeHabitSchedule(item, todayKey(), days, item.schedules.at(-1).paused);
+        if (habitPeriod(item) !== nextPeriod) moveHabit(next.habits, id, nextPeriod);
       } else {
-        next.habits.push({ id: uid(), name: title, schedules: [{ from: data.get('start'), days, paused: false }], completed: [] });
+        next.habits.push({ id: uid(), name: title, period: nextPeriod, schedules: [{ from: data.get('start'), days, paused: false }], completed: [] });
       }
     }, habit ? 'Habit updated' : 'Habit added');
     if (!form.isConnected) return;
@@ -340,7 +360,7 @@ function habitDialog(id, name) {
   let month = habitDay;
   updateHabitHistory = () => {
     const item = state.habits?.find(item => item.id === id);
-    if (!item || item.name !== habit.name || JSON.stringify(item.schedules) !== JSON.stringify(habit.schedules)) {
+    if (!item || item.name !== habit.name || habitPeriod(item) !== habitPeriod(habit) || JSON.stringify(item.schedules) !== JSON.stringify(habit.schedules)) {
       // Keep the user's draft visible, but don't let it replace a newer schedule.
       error.textContent = 'This habit changed on another device. Close and reopen it to review the latest version.';
       for (const control of form.elements) control.disabled = true;
@@ -717,6 +737,7 @@ function accountDialog() {
 function helpDialog() {
   if (inHabits()) {
     openDialog('Tracking habits', `<p>Select New habit to choose a name, weekdays and start date. Check the circle next to a habit to mark it done. Click it again to undo.</p>
+      <p>Drag a grip to reorder habits or drop on a time of day. You can also click a grip for move options. Manage habits shows the full routine. The order applies to every day.</p>
       <p>Select a day in the calendar to update past check-ins. The monthly percentage counts scheduled check-ins through today. Your streak counts consecutive scheduled days and gives you until the end of today to check in.</p>
       <p>Open a habit to see its history, change its schedule or archive it. Manage habits includes rest days and archived routines. Restoring a habit keeps earlier check-ins.</p>
       ${[['New habit', 'N'], ['Go to today', 'T'], ['Previous / next day', '← / →'], ['Undo', '⌘ Z'], ['Redo', '⌘ ⇧ Z']].map(([label, key]) => `<div class="shortcut"><span>${label}</span><kbd>${key}</kbd></div>`).join('')}`, true);
@@ -740,12 +761,12 @@ function followToday() {
 }
 
 async function refresh() {
-  if (pending) return;
+  if (pending || habitOrder.active()) return;
   try {
     if (followToday()) render();
     const result = await request(endpoint());
     if (syncPaused) { syncPaused = false; updateStatus(); }
-    if (!pending && result.revision > revision) {
+    if (!pending && !habitOrder.active() && result.revision > revision) {
       state = result.state;
       revision = result.revision;
       followToday();
@@ -800,7 +821,7 @@ document.addEventListener('click', async event => {
       break;
     }
     case 'habit-day': selectHabitDay(button.dataset.date); break;
-    case 'habit-new': habitDialog(null, button.dataset.name); break;
+    case 'habit-new': habitDialog(null, button.dataset.name, button.dataset.periodChoice); break;
     case 'habit-edit': habitDialog(id); break;
     case 'habit-toggle': await checkHabit(button); break;
     case 'habit-manage': openDialog('Manage habits', habitManager(state.habits), true); break;
@@ -1037,7 +1058,7 @@ document.querySelector('#import-file').onchange = async event => {
 };
 
 document.addEventListener('keydown', event => {
-  if (!state) return;
+  if (!state || habitOrder.active() || event.defaultPrevented) return;
   if (event.code === 'Space' && event.ctrlKey && event.altKey) { event.preventDefault(); captureDialog(); return; }
   if (event.key === 'Escape' && preferencesOpen && !dialog.open) { event.preventDefault(); closePreferences(); return; }
   const editing = event.target.matches('input, textarea, select, [contenteditable]');
@@ -1061,11 +1082,12 @@ document.addEventListener('keydown', event => {
 dialog.addEventListener('click', event => { if (event.target === dialog) { const rect = dialog.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close(); } });
 function refreshVisiblePlanner() {
   if (!state || document.hidden) return;
-  if (dialog.open ? Boolean(updateHabitHistory) : !document.activeElement.matches('input,textarea,select')) refresh();
+  if (dialog.open ? updateHabitHistory || dialog.querySelector('.habit-manager') : !document.activeElement.matches('input,textarea,select')) refresh();
 }
 window.addEventListener('focus', refreshVisiblePlanner);
 window.addEventListener('online', refreshVisiblePlanner);
 dialog.addEventListener('close', () => {
+  habitOrder.cancel();
   if (!dialog.open) updateHabitHistory = null;
   if (state) refresh();
 });

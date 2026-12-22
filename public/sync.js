@@ -1,4 +1,10 @@
-import { habitDue, setHabitDone, validateState } from './model.js';
+import { habitDue, habitPeriod, moveHabit, setHabitDone, validateState } from './model.js';
+
+// A concurrent check-in or task edit should not cancel a drag. If the
+// underlying routine changed, show that version instead of guessing an order.
+function routine(state) {
+  return JSON.stringify((state.habits ?? []).map(habit => [habit.id, habitPeriod(habit), habit.name, habit.schedules]));
+}
 
 // A check-in describes the intended value for one calendar date. A second
 // device may already have saved it, so never replay it as a toggle.
@@ -19,20 +25,23 @@ function applyCheckIn(next, check, today) {
 
 export async function savePlannerChange(snapshot, change, write, today) {
   const checkIn = change.type === 'check-in';
+  const moving = change.type === 'move-habit';
   for (let attempt = 0; ; attempt++) {
     // Undo must return to the latest shared revision just before our write.
     const before = { ...snapshot.state, habits: snapshot.state.habits ?? [] };
     const next = structuredClone(before);
     if (checkIn) {
       if (!applyCheckIn(next, change, today)) return { saved: snapshot, before: null };
+    } else if (moving) {
+      moveHabit(next.habits, change.id, change.period, change.targetId, change.after);
+      if (routine(before) === routine(next)) return { saved: snapshot, before: null };
     } else change(next);
     validateState(next);
     try {
       return { saved: await write(next, snapshot.revision), before };
     } catch (error) {
-      // Only reapply a single, still-valid check-in. Forms, imports and undo
-      // always require deliberate review after another browser has saved.
-      if (!checkIn || error.status !== 409 || !error.latest || attempt >= 2) throw error;
+      if (error.status !== 409 || !error.latest || attempt >= 2) throw error;
+      if (!checkIn && !(moving && routine(before) === routine(error.latest.state))) throw error;
       snapshot = error.latest;
     }
   }

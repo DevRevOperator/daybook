@@ -154,6 +154,28 @@ export function maintain(state, today, through = addDays(today, 35)) {
 
 // A habit has a timeline of schedules. Only completed days need a record.
 // Recurrence generation and task rollover never visit this collection.
+export const habitPeriods = Object.freeze({
+  morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night', other: 'Other'
+});
+export const habitPeriod = habit => habit.period ?? 'other';
+
+// The planner array is the lasting order within each section. Move one item
+// relative to its actual neighbour, even when today's list hides some days.
+export function moveHabit(habits, id, period, targetId = null, after = false) {
+  const habit = habits.find(item => item.id === id);
+  if (!habit || !Object.hasOwn(habitPeriods, period)) throw new Error('Choose an existing habit and time of day.');
+  if (targetId === id) return;
+  if (targetId !== null) {
+    const target = habits.find(item => item.id === targetId);
+    if (!target || habitPeriod(target) !== period) throw new Error('The destination changed. Try moving the habit again.');
+    reorderItem(habits, id, targetId, after);
+  } else {
+    habits.splice(habits.indexOf(habit), 1);
+    habits.push(habit);
+  }
+  habit.period = period;
+}
+
 export function habitSchedule(habit, day) {
   return habit.schedules.findLast(schedule => schedule.from <= day);
 }
@@ -237,6 +259,7 @@ export function validateState(state) {
     check(Array.isArray(habits) && habits.length <= 1000 && habits.every(habit => habit && id(habit.id)) && unique(habits), 'Invalid habit identifiers.');
     for (const habit of habits) {
       check(text(habit.name, 120) && habit.name.trim(), 'Give the habit a name.');
+      check(habit.period === undefined || (typeof habit.period === 'string' && Object.hasOwn(habitPeriods, habit.period)), 'Invalid habit time of day.');
       check(Array.isArray(habit.schedules) && habit.schedules.length > 0, 'Missing habit schedule.');
       let previous = '';
       for (const schedule of habit.schedules) {

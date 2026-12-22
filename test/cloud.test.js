@@ -126,6 +126,26 @@ test('cloud database isolates accounts and protects revisioned saves, captures, 
       assert.deepEqual(fresh.state, removal.saved.state);
       assert.equal(fresh.state.tasks.at(-1).title, 'Keep this task');
       assert.equal(habitStreak(fresh.state.habits[0], today()), 0);
+
+      // Two browsers start with the same layout. One checks in immediately
+      // before the other moves a habit, then after a second move.
+      fresh.state.habits.push({ ...fresh.state.habits[0], id: 'tea', name: 'Tea', period: 'morning', completed: [] });
+      const shared = await writer(store)(fresh.state, fresh.revision);
+      const stale = await second.load();
+      await savePlannerChange(shared, mark(shared, today()), writer(store), today);
+      const move = { type: 'move-habit', id: 'walk', period: 'morning', targetId: 'tea', after: true };
+      const reordered = await savePlannerChange(stale, move, writer(second), today);
+      assert.deepEqual(reordered.saved.state.habits.map(item => item.id), ['tea', 'walk']);
+      assert.deepEqual(reordered.before.habits[0].completed, ['2026-11-25', today()]);
+      const another = await other().load();
+      await savePlannerChange(reordered.saved, { ...move, period: 'night', targetId: null }, writer(store), today);
+      const backfill = await savePlannerChange(another, mark(another, '2026-11-26'), writer(second), today);
+      const persisted = (await other().handle('/api/export')).body.state;
+      assert.deepEqual(persisted.habits, backfill.saved.state.habits);
+      assert.equal(persisted.habits[1].period, 'night');
+      assert.equal(habitStreak(persisted.habits[1], today()), 3);
+      await assert.rejects(savePlannerChange(another, { ...move, period: 'afternoon', targetId: null }, writer(second), today), /another device/);
+      assert.deepEqual((await store.load()).state.habits, persisted.habits);
     });
   } finally { await db.close(); }
 });

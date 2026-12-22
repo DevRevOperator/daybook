@@ -53,3 +53,12 @@ test('a repeated click on an already saved date makes no write or undo entry', a
   assert.equal(result.before, null);
   assert.deepEqual(result.saved, copy);
 });
+
+test('dropping a habit in its current position makes no write or undo entry', async () => {
+  const copy = planner();
+  copy.state.habits.push({ ...structuredClone(copy.state.habits[0]), id: 'walk' });
+  const move = { type: 'move-habit', id: 'walk', period: 'other', targetId: 'read', after: true };
+  const result = await savePlannerChange(copy, move, assert.fail, today);
+  assert.equal(result.before, null);
+  assert.deepEqual(result.saved, copy);
+});

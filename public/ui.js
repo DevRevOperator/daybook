@@ -3,6 +3,12 @@ import { parseDate } from './model.js';
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 export const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const paths = {
+  morning: '<path d="M2 17h20M5 21h14M6 17a6 6 0 0 1 12 0M12 3v4m-3-1 3-3 3 3M3 9l2 2m16-2-2 2"/>',
+  afternoon: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  evening: '<path d="M2 17h20M5 21h14M6 17a6 6 0 0 1 12 0M12 3v4m-3-2 3 3 3-3M3 9l2 2m16-2-2 2"/>',
+  night: '<path d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11ZM17 3v5m-2.5-2.5h5"/>',
+  other: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  up: '<path d="M12 20V4m-6 6 6-6 6 6"/>', down: '<path d="M12 4v16m-6-6 6 6 6-6"/>',
   tasks: '<path d="m3 6 1.8 1.8L8 4.6M11 6h10M3 12l1.8 1.8L8 10.6M11 12h10M3 18l1.8 1.8L8 16.6M11 18h10"/>',
   habits: '<path d="M12 3a9 9 0 1 0 9 9M16 4l.5.25M19.5 7l.25.5M8 12l3 3 5-6"/>',
   streak: '<path d="M13 2c1 6-4 6-3 11-2-1-3-2-3-5-2 2-3 4-3 7a8 8 0 0 0 16-1c0-4-3-9-7-12Z"/>',

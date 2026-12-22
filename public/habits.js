@@ -1,4 +1,4 @@
-import { dateKey, parseDate, addDays, validDate, habitDue, habitSchedule, habitStreak } from './model.js';
+import { dateKey, parseDate, addDays, validDate, habitDue, habitSchedule, habitStreak, habitPeriod, habitPeriods } from './model.js';
 import { escape, formatDate, icon, iconButton, weekdayNames } from './ui.js';
 
 const week = [1, 2, 3, 4, 5, 6, 0];
@@ -63,17 +63,34 @@ function monthGrid(habits, selected, today, detail = false) {
 }
 
 function habitRow(habit, date, today) {
-  const done = habit.completed.includes(date);
-  const streak = habitStreak(habit, today);
-  return `<li class="habit-row">
-    <button class="habit-toggle" data-action="habit-toggle" data-id="${habit.id}" data-date="${date}" role="checkbox" aria-checked="${done}"
-      aria-label="${escape(habit.name)}" ${date > today ? 'disabled' : ''}><span>${icon('check')}</span></button>
+  const schedule = date ? habitSchedule(habit, date) : habit.schedules.at(-1);
+  const streak = date && date === today ? habitStreak(habit, today) : 0;
+  return `<li class="habit-row" data-habit="${habit.id}">
+    <button class="habit-handle" aria-label="Move ${escape(habit.name)}" title="Drag to reorder or click to move" aria-expanded="false">${icon('grip')}</button>
+    ${date ? `<button class="habit-toggle" data-action="habit-toggle" data-id="${habit.id}" data-date="${date}" role="checkbox" aria-checked="${habit.completed.includes(date)}"
+      aria-label="${escape(habit.name)}" ${date > today ? 'disabled' : ''}><span>${icon('check')}</span></button>` : ''}
     <button class="habit-details" data-action="habit-edit" data-id="${habit.id}" aria-label="Details for ${escape(habit.name)}">
-      <span class="habit-name">${escape(habit.name)}<small>${frequency(habitSchedule(habit, date).days)}</small></span>
-      ${streak && date === today ? `<span class="habit-streak" title="${streak} consecutive scheduled days">${icon('streak')}${streak}</span>` : ''}
+      <span class="habit-name">${escape(habit.name)}<small>${frequency(schedule.days)}</small></span>
+      ${streak ? `<span class="habit-streak" title="${streak} consecutive scheduled days">${icon('streak')}${streak}</span>` : ''}
       ${icon('right')}
     </button>
   </li>`;
+}
+
+function habitSections(habits, date, today) {
+  return Object.entries(habitPeriods).map(([period, label]) => {
+    const items = habits.filter(habit => habitPeriod(habit) === period);
+    if (date && !items.length) return '';
+    const count = date && date <= today ? `<span>${items.filter(habit => habit.completed.includes(date)).length} / ${items.length}</span>` : '';
+    return `<section class="habit-section" data-period="${period}" aria-label="${label}">
+      <div class="habit-section-head">
+        <h2>${icon(period)}${label}</h2>${count}
+        ${iconButton('plus', `Add habit to ${label}`, 'habit-new', `data-period-choice="${period}"`)}
+      </div>
+      ${items.length ? `<ul class="habit-list">${items.map(habit => habitRow(habit, date, today)).join('')}</ul>`
+        : `<button class="habit-empty-period" data-action="habit-new" data-period-choice="${period}">Drop here or add a habit</button>`}
+    </section>`;
+  }).join('');
 }
 
 function firstHabit() {
@@ -108,7 +125,7 @@ export function habitPage(habits, date, today) {
           <span>${date > today ? 'Check in on the day' : `${count} of ${due.length} complete`}</span>
           <progress max="${due.length}" value="${count}" aria-label="Daily progress"></progress>
         </div>
-        <ul class="habit-list">${due.map(habit => habitRow(habit, date, today)).join('')}</ul>`
+        ${habitSections(due, date, today)}`
         : !habits.length ? firstHabit() : '<p class="habit-rest">No habits scheduled for this day.</p>'}
       ${habits.length ? `<button class="text-button manage-habits" data-action="habit-manage">Manage habits ${icon('right')}</button>` : ''}
     </section>
@@ -120,13 +137,18 @@ export function habitPage(habits, date, today) {
 }
 
 export function habitManager(habits) {
-  return [false, true].map(paused => {
-    const group = habits.filter(habit => habit.schedules.at(-1).paused === paused);
-    return group.length ? `<div class="section-label">${paused ? 'Archived' : 'Active'}</div>${group.map(habit => `
+  const active = habits.filter(habit => !habit.schedules.at(-1).paused);
+  const archived = habits.filter(habit => habit.schedules.at(-1).paused);
+  return `<div class="habit-manager">
+    <p class="hint">Drag habits to set the order for every day, or click a grip to move a habit.</p>
+    <div class="habit-move-status" role="status"></div>
+    ${habitSections(active)}
+    ${archived.length ? `<div class="section-label">Archived</div>${archived.map(habit => `
       <button class="habit-details habit-manage-row" data-action="habit-edit" data-id="${habit.id}">
-        <span class="habit-name">${escape(habit.name)}<small>${frequency(habit.schedules.at(-1).days)}</small></span>${icon('right')}
-      </button>`).join('')}` : '';
-  }).join('') + '<div class="actions"><button class="primary" data-action="habit-new">New habit</button></div>';
+        <span class="habit-name">${escape(habit.name)}<small>${habitPeriods[habitPeriod(habit)]} · ${frequency(habit.schedules.at(-1).days)}</small></span>${icon('right')}
+      </button>`).join('')}` : ''}
+    <div class="actions"><button class="primary" data-action="habit-new">New habit</button></div>
+  </div>`;
 }
 
 export function habitHistory(habit, month, today) {
@@ -142,12 +164,14 @@ export function scheduleHint(habit, today) {
   return `Schedule changes apply ${when}. Earlier check-ins stay in your history.`;
 }
 
-export function habitForm(habit, name, date, today) {
+export function habitForm(habit, name, date, today, period = 'other') {
   const schedule = habit?.schedules.at(-1);
   const days = schedule?.days || week;
   const paused = schedule?.paused;
+  const selected = habit ? habitPeriod(habit) : period;
   return `<form id="habit-form">
     <label class="field"><span>Habit name</span><input name="title" required maxlength="120" autocomplete="off" placeholder="e.g. Read 10 pages" value="${escape(habit?.name || name)}" ${habit ? '' : 'autofocus'}></label>
+    <label class="field"><span>Time of day</span><select name="period">${Object.entries(habitPeriods).map(([key, label]) => `<option value="${key}" ${key === selected ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
     <fieldset class="habit-repeat"><legend class="field-label">Repeat on</legend>
       <div class="habit-presets">${['Every day', 'Weekdays', 'Weekends'].map(label => `<button type="button" class="text-button" data-preset="${label}">${label}</button>`).join('')}</div>
       <div class="habit-week">${week.map(n => `<label><input type="checkbox" name="weekday" value="${n}" aria-label="${weekdayNames[n]}" ${days.includes(n) ? 'checked' : ''}><span>${weekdayNames[n].slice(0, 2)}</span></label>`).join('')}</div>
