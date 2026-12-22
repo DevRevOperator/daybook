@@ -2,8 +2,9 @@ import { escape, weekdayNames, formatDate, icon, iconButton } from './ui.js';
 import { habitPage, habitManager, habitHistory, habitForm, setupWeekdays, scheduleHint } from './habits.js';
 import {
   dateKey, dateInTimeZone, addDays, parseDate, validDate, validateState, reorderItem, moveList,
-  moveTask, isInboxTask, taskOrder, tasksInList, unlinkLists, setHabitDone, changeHabitSchedule
+  moveTask, isInboxTask, taskOrder, tasksInList, unlinkLists, changeHabitSchedule
 } from './model.js';
+import { habitCheckIn, savePlannerChange } from './sync.js';
 import { preferencesMarkup, syncPreferences, mascotSVG } from './preferences.js';
 
 import { isCloud, initializeStorage, plannerFetch, captureDraftKey, signOut, restartSignIn, accountLabel } from './storage.js';
@@ -17,6 +18,8 @@ let preferencesOpen = false;
 let state;
 let revision;
 let saveError = false;
+let syncPaused = false;
+let updateHabitHistory;
 function todayKey() { return isCloud ? dateInTimeZone(new Date(), state?.settings.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone) : dateKey(); }
 let viewStart = todayKey();
 let habitDay = todayKey();
@@ -98,15 +101,16 @@ async function request(path, options) {
   const response = await plannerFetch(path, options);
   const result = await response.json();
   if (!response.ok) {
+    const error = new Error(result.error || 'Unable to connect to Daybook.');
+    error.status = response.status;
     if (response.status === 409) {
       state = result.state;
       revision = result.revision;
+      error.latest = { state, revision };
       undoStack.length = 0;
       redoStack.length = 0;
       render();
     }
-    const error = new Error(result.error || 'Unable to connect to Daybook.');
-    error.status = response.status;
     throw error;
   }
   return result;
@@ -118,20 +122,17 @@ function commit(change, message, options = {}) {
   pending++;
   updateStatus();
   const operation = saveQueue.then(async () => {
-    let before;
     try {
-      before = clone(state);
-      before.habits ??= [];
-      const next = clone(before);
-      change(next);
-      validateState(next);
-      // A stale toggle or form must not be replayed against another device's edit.
-      // request() reloads the newer revision and asks the user to retry deliberately.
-      const saved = await request(endpoint(), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state: next, revision, importing: options.importing || false }) });
+      const write = (next, expected) => request(endpoint(), {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state: next, revision: expected, importing: options.importing || false })
+      });
+      const { saved, before } = await savePlannerChange({ state, revision }, change, write, todayKey);
       saveError = false;
+      syncPaused = false;
       state = saved.state;
       revision = saved.revision;
-      if (options.history !== false) {
+      if (before && options.history !== false) {
         undoStack.push(before);
         if (undoStack.length > 50) undoStack.shift();
         redoStack.length = 0;
@@ -154,8 +155,11 @@ function commit(change, message, options = {}) {
 
 function updateStatus() {
   const element = document.querySelector('.save-status');
-  const label = pending ? 'Saving…' : saveError ? 'Couldn’t save — retry' : isCloud ? 'Saved to cloud' : 'Saved on this Mac';
-  if (element) element.textContent = label;
+  const label = pending ? 'Saving…' : saveError ? 'Couldn’t save — retry' : syncPaused ? 'Sync paused · retrying' : isCloud ? 'Saved to cloud' : 'Saved on this Mac';
+  if (element) {
+    element.textContent = label;
+    element.classList.toggle('needs-attention', saveError || syncPaused);
+  }
   const preferenceStatus = preferences.querySelector('.preferences-status');
   if (preferenceStatus) preferenceStatus.textContent = label;
   preferences.setAttribute('aria-busy', String(pending > 0));
@@ -242,7 +246,7 @@ function render() {
     <footer>
       <div class="footer-left">${iconButton('settings', 'Preferences', 'settings', `aria-expanded="${preferencesOpen}" aria-controls="preferences"`)}${habits ? '' : iconButton('repeat', 'Recurring tasks', 'rules')}${iconButton('undo', 'Undo (⌘Z)', 'undo', undoStack.length ? '' : 'disabled')}</div>
       <div class="view-switch">${habits ? '' : [1, 3, 5, 7].map(days => `<button class="${s.days === days ? 'active' : ''}" aria-label="${days} day view" aria-pressed="${s.days === days}" data-action="view" data-days="${days}">${days}</button>`).join('') + '<span class="divider"></span>'}${iconButton('moon', 'Toggle dark mode', 'theme')}</div>
-      <div class="footer-right"><span class="save-status">Saved on this Mac</span>${iconButton('download', 'Backups and data', 'data')}${iconButton('help', 'Help and shortcuts', 'help')}</div>
+      <div class="footer-right"><span class="save-status${habits ? ' habit-sync' : ''}" role="status"></span>${iconButton('download', 'Backups and data', 'data')}${iconButton('help', 'Help and shortcuts', 'help')}</div>
     </footer>`;
   for (const [key, value] of taskDrafts) {
     const input = app.querySelector(`[data-entry="${key}"]`);
@@ -255,6 +259,7 @@ function render() {
   if (habits && habitFocus?.action === 'habit-toggle') {
     app.querySelector(`[data-action="habit-toggle"][data-id="${habitFocus.id}"]`)?.focus({ preventScroll: true });
   }
+  if (dialog.open) updateHabitHistory?.();
   updateStatus();
 }
 
@@ -285,6 +290,7 @@ function taskPage(s, lists, today) {
 }
 
 function openDialog(title, body, drawer = false) {
+  updateHabitHistory = null;
   dialog.className = drawer ? 'drawer' : '';
   dialog.innerHTML = `<div class="dialog-head"><h2>${escape(title)}</h2>${iconButton('close', 'Close dialog', 'close')}</div><div class="dialog-body">${body}</div>`;
   dialog.setAttribute('aria-label', title);
@@ -331,6 +337,21 @@ function habitDialog(id, name) {
 
   if (!habit) return;
   const history = body.querySelector('#habit-history');
+  let month = habitDay;
+  updateHabitHistory = () => {
+    const item = state.habits?.find(item => item.id === id);
+    if (!item || item.name !== habit.name || JSON.stringify(item.schedules) !== JSON.stringify(habit.schedules)) {
+      // Keep the user's draft visible, but don't let it replace a newer schedule.
+      error.textContent = 'This habit changed on another device. Close and reopen it to review the latest version.';
+      for (const control of form.elements) control.disabled = true;
+      history.hidden = true;
+      return;
+    }
+    const focusedDate = history.contains(document.activeElement) && document.activeElement.dataset.date;
+    history.innerHTML = habitHistory(item, month, todayKey());
+    form.querySelector('#habit-effective').textContent = scheduleHint(item, todayKey());
+    if (focusedDate) history.querySelector(`[data-date="${focusedDate}"]`)?.focus({ preventScroll: true });
+  };
   history.onclick = async event => {
     const button = event.target.closest('button');
     if (!button || button.disabled || history.ariaBusy === 'true') return;
@@ -341,11 +362,11 @@ function habitDialog(id, name) {
       history.ariaBusy = 'false';
       if (!saved) { error.textContent = toastElement.textContent; return; }
     }
-    const item = state.habits.find(item => item.id === id);
-    history.innerHTML = habitHistory(item, date, todayKey());
-    form.querySelector('#habit-effective').textContent = scheduleHint(item, todayKey());
-    const focus = action === 'habit-history' ? `[data-date="${date}"]` : `[aria-label="${button.getAttribute('aria-label')}"]`;
-    history.querySelector(`[data-action="${action}"]${focus}`)?.focus({ preventScroll: true });
+    if (action === 'habit-history-month') {
+      month = date;
+      updateHabitHistory();
+      history.querySelector(`[aria-label="${button.getAttribute('aria-label')}"]`)?.focus({ preventScroll: true });
+    }
   };
 }
 
@@ -353,7 +374,7 @@ async function checkHabit(button) {
   const { id, date } = button.dataset;
   const done = (button.getAttribute('aria-checked') ?? button.getAttribute('aria-pressed')) !== 'true';
   const anchor = button.getBoundingClientRect();
-  const saved = await commit(next => setHabitDone(next.habits.find(item => item.id === id), date, todayKey(), done));
+  const saved = await commit(habitCheckIn(state, id, date, done));
   if (saved && done && date === todayKey() && button.dataset.action === 'habit-toggle') celebrate(anchor);
   return saved;
 }
@@ -406,6 +427,7 @@ function captureDialog() {
         state = result.state;
         revision = result.revision;
         saveError = false;
+        syncPaused = false;
         undoStack.length = 0;
         redoStack.length = 0;
         try { localStorage.removeItem(captureDraftKey()); } catch {}
@@ -706,27 +728,36 @@ function helpDialog() {
     <p class="hint">${isCloud ? 'Daybook saves online. Keep this page open until Saving changes to Saved to cloud. Use Backups & data to export a recovery copy.' : 'Daybook runs locally. Keep its server running while you use it. Reopen with Start Daybook.command.'}</p>`, true);
 }
 
+function followToday() {
+  const today = todayKey();
+  if (today === observedToday) return false;
+  if (viewStart === observedToday || viewStart === addDays(observedToday, -1)) {
+    viewStart = addDays(today, state.settings.startYesterday ? -1 : 0);
+  }
+  if (habitDay === observedToday) habitDay = today;
+  observedToday = today;
+  return true;
+}
+
 async function refresh() {
   if (pending) return;
   try {
-    const today = todayKey();
-    if (today !== observedToday) {
-      if (viewStart === observedToday || viewStart === addDays(observedToday, -1)) {
-        viewStart = addDays(today, state.settings.startYesterday ? -1 : 0);
-      }
-      if (habitDay === observedToday) habitDay = today;
-      observedToday = today;
-      render();
-    }
+    if (followToday()) render();
     const result = await request(endpoint());
+    if (syncPaused) { syncPaused = false; updateStatus(); }
     if (!pending && result.revision > revision) {
       state = result.state;
       revision = result.revision;
+      followToday();
       undoStack.length = 0;
       redoStack.length = 0;
       render();
     }
-  } catch (error) { toast(error.message); }
+  } catch (error) {
+    if (!syncPaused) toast(error.message);
+    syncPaused = true;
+    updateStatus();
+  }
 }
 
 async function navigate(day) {
@@ -1028,16 +1059,24 @@ document.addEventListener('keydown', event => {
 });
 
 dialog.addEventListener('click', event => { if (event.target === dialog) { const rect = dialog.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close(); } });
-window.addEventListener('focus', () => { if (state && !dialog.open && !document.activeElement.matches('input,textarea,select')) refresh(); });
-dialog.addEventListener('close', () => { if (state) refresh(); });
+function refreshVisiblePlanner() {
+  if (!state || document.hidden) return;
+  if (dialog.open ? Boolean(updateHabitHistory) : !document.activeElement.matches('input,textarea,select')) refresh();
+}
+window.addEventListener('focus', refreshVisiblePlanner);
+window.addEventListener('online', refreshVisiblePlanner);
+dialog.addEventListener('close', () => {
+  if (!dialog.open) updateHabitHistory = null;
+  if (state) refresh();
+});
 window.addEventListener('beforeunload', event => { if (pending) { event.preventDefault(); event.returnValue = ''; } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state && !dialog.open) refresh(); });
+document.addEventListener('visibilitychange', refreshVisiblePlanner);
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => {
   if (state) syncPreferences(preferences, state.settings);
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.querySelectorAll('.confetti-layer').forEach(layer => layer.remove());
 });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (state?.settings.theme === 'system') render(); });
-setInterval(() => { if (state && !document.hidden && !dialog.open && !document.activeElement.matches('input,textarea,select')) refresh(); }, 5000);
+setInterval(refreshVisiblePlanner, 5000);
 
 try {
   await initializeStorage();

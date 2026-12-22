@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { CloudStore } from '../public/cloud-store.js';
-import { newState, dateInTimeZone } from '../public/model.js';
+import { newState, dateInTimeZone, habitStreak } from '../public/model.js';
+import { habitCheckIn, savePlannerChange } from '../public/sync.js';
 
 test('cloud database isolates accounts and protects revisioned saves, captures, and backups', async t => {
   const db = new PGlite();
@@ -86,6 +87,45 @@ test('cloud database isolates accounts and protects revisioned saves, captures, 
       const stale=await store.handle('/api/state',{method:'PUT',body:JSON.stringify({revision:current.revision,state:next})});assert.equal(stale.status,409);
       next.settings.timeZone='invalid';const bad=await store.handle('/api/state',{method:'PUT',body:JSON.stringify({revision:saved.body.revision,state:next})});assert.equal(bad.status,400);
       const exported=await store.handle('/api/export');assert.equal(exported.body.format,'daybook');assert.equal(exported.body.state.tasks[0].notes,'Keep this note');
+    });
+    await t.test('independent browsers share dated check-ins across time zones, conflicts, undo and reload', async () => {
+      const now = () => new Date('2026-11-26T19:00:00Z');
+      const other = () => new CloudStore({ rpc: client.rpc }, { timeZone: 'America/Los_Angeles', now });
+      const second = other();
+      const today = () => dateInTimeZone(now(), 'Asia/Kolkata');
+      const writer = browser => async (state, revision) => {
+        const { status, body } = await browser.handle('/api/state', { method: 'PUT', body: JSON.stringify({ state, revision }) });
+        if (status !== 200) throw Object.assign(new Error(body.error), { status, latest: body });
+        return body;
+      };
+      const start = await store.load();
+      start.state.habits = [{
+        id: 'walk', name: 'Walk', schedules: [{ from: '2026-11-25', days: [1,2,3,4,5], paused: false }],
+        completed: ['2026-11-25']
+      }];
+      const a = await writer(store)(start.state, start.revision);
+      const b = await second.load();
+      assert.equal(b.state.settings.timeZone, 'Asia/Kolkata');
+      assert.equal(b.state.lastRollover, today());
+      assert.notEqual(dateInTimeZone(now(), second.timeZone), today());
+      const mark = (copy, date, done = true) => habitCheckIn(copy.state, 'walk', date, done);
+      const first = await savePlannerChange(a, mark(a, today()), writer(store), today);
+      const combined = await savePlannerChange(b, mark(b, '2026-11-26'), writer(second), today);
+      assert.deepEqual(combined.before, first.saved.state);
+      assert.equal(habitStreak(combined.saved.state.habits[0], today()), 3);
+      assert.equal(habitStreak((await other().load()).state.habits[0], today()), 3);
+      const repeat = await savePlannerChange(b, mark(b, today()), writer(second), today);
+      assert.equal(repeat.before, null);
+      assert.equal(repeat.saved.revision, combined.saved.revision);
+      const restored = await writer(second)(combined.before, combined.saved.revision);
+      assert.deepEqual(restored.state.habits[0].completed, ['2026-11-25', today()]);
+      await rpc('daybook_capture', {capture_id: 'capture-00000000-0000-4000-8000-000000000099', capture_title: 'Keep this task'});
+      const removal = await savePlannerChange(restored, mark(restored, today(), false), writer(store), today);
+      assert.deepEqual(removal.saved.state.habits[0].completed, ['2026-11-25']);
+      const fresh = await other().load();
+      assert.deepEqual(fresh.state, removal.saved.state);
+      assert.equal(fresh.state.tasks.at(-1).title, 'Keep this task');
+      assert.equal(habitStreak(fresh.state.habits[0], today()), 0);
     });
   } finally { await db.close(); }
 });

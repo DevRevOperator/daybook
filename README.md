@@ -8,7 +8,7 @@ The hosted app is [Daybook](https://devrevoperator.github.io/daybook/), publishe
 
 `npm run build` builds only the public interface into `dist/`, using `cloud.config.json` for the Supabase URL and publishable key. The Pages workflow checks the personal repository owner before deployment. Planner data, backups, credentials, proprietary fonts, and local design concepts are excluded from Git and the build.
 
-Cloud saves require sign-in and database authorization. Each user has a separate versioned planner document. Conflicting edits reload the current saved revision and ask you to repeat the change; stale forms, toggles, imports, and undo cannot silently replace newer work. Cloud snapshots are recovery points within Supabase, not independent off-site backups.
+Cloud saves require sign-in and database authorization. Each user has a separate versioned planner document. Conflicting edits reload the current saved revision and ask you to repeat the change. A compatible habit check-in can be reapplied automatically to that revision. Cloud snapshots are recovery points within Supabase. Export a backup for independent storage.
 
 ## Run
 
@@ -25,6 +25,7 @@ Open <http://127.0.0.1:4399>. Keep the terminal running while using the app. Con
 - A separate [Habits tab](https://devrevoperator.github.io/daybook/#habits) with a daily checklist and monthly progress calendar. Choose **New habit** or press **N**, then pick a start date and repeat days. Select an earlier date to fill in a check-in. Click a habit name to edit its schedule or see its history.
 - Streaks count consecutive scheduled days. Rest days and archived periods are excluded. An unchecked day only breaks a streak once that day ends. Schedule edits apply today, or tomorrow if already checked. Use **Manage habits** to see all routines or restore an archived one.
 - Habits share the planner’s sync, undo, export, and backup features. Earlier backups without a habits field leave your habits intact when imported. Check-ins never generate tasks or roll over.
+- Sign in with the same account in each browser. Daybook stores completed dates and schedule history in the planner and recalculates streaks using the shared planner time zone. An open checklist or habit history checks for changes every five seconds while visible and when the window regains focus. Wait for **Saved to cloud** before closing the page. If a check-in fails, reconnect and check its status before trying again.
 
 - Daily planner with 1, 3, 5, and 7-day views, date picker, Today, and day/page navigation.
 - Quick entry, inline editing, completion, notes in a right-side panel, highlights, search, and up to 50 undo/redo steps per session.
@@ -56,7 +57,7 @@ Type a task followed by `every day`, `every weekday`, `every week`, `every month
 
 ## Data and behavior
 
-The database is `.data/daybook.sqlite`. SQLite uses a write-ahead log and full synchronous writes. Each save includes a revision. A stale window reloads the saved state and asks you to repeat the change, preventing it from overwriting another window's work.
+The database is `.data/daybook.sqlite`. SQLite uses a write-ahead log and full synchronous writes. Each save includes a revision. A stale window reloads the saved state before applying a compatible check-in or asking you to repeat another type of change.
 
 The app retains 30 daily snapshots in `.data/backups`. Restoring a backup also creates a separate pre-import snapshot. These files remain on this Mac. Export a copy to another location for protection against loss of the computer or project folder. Import currently accepts Daybook backups. TeuxDeux migration requires an importer matched to an actual export.
 

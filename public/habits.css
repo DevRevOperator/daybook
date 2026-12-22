@@ -2,6 +2,14 @@
 .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
 .topbar .brand { position: static; transform: none; padding: 0; max-width: 40%; min-width: 0; }
 .topbar .nav { justify-self: end; }
+.save-status.habit-sync { display: block; white-space: nowrap; }
+.save-status.needs-attention { display: block; color: var(--ink); }
+@container (max-width: 750px) {
+  .save-status.needs-attention {
+    position: absolute; bottom: 52px; right: 0; background: var(--shelf);
+    border: 1px solid var(--line); padding: 6px 9px; border-radius: 6px;
+  }
+}
 .section-switch { display: flex; background: var(--shelf); border: 1px solid var(--line); padding: 3px; border-radius: 10px; }
 .section-switch a {
   display: flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 17px;
