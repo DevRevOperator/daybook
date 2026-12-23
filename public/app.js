@@ -10,8 +10,14 @@ import { preferencesMarkup, syncPreferences, mascotSVG } from './preferences.js'
 
 import { isCloud, initializeStorage, plannerFetch, captureDraftKey, signOut, restartSignIn, accountLabel } from './storage.js';
 import { withDeadline, cloudStartupError } from './auth.js';
+import { phoneQuery, phonePage, phoneMenu, phoneLists, installPhoneSwipes } from './mobile.js';
 
 const app = document.querySelector('#app');
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+    // The planner can still run online if the browser disables service workers.
+  });
+}
 const dialog = document.querySelector('#dialog');
 const toastElement = document.querySelector('#toast');
 const preferences = document.querySelector('#preferences');
@@ -24,7 +30,10 @@ let updateHabitHistory;
 function todayKey() { return isCloud ? dateInTimeZone(new Date(), state?.settings.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone) : dateKey(); }
 let viewStart = todayKey();
 let habitDay = todayKey();
-const inHabits = () => location.hash === '#habits';
+const phone = matchMedia(phoneQuery);
+const inHabits = () => location.hash === '#habits' || (phone.matches && !location.hash);
+const phoneTab = () => inHabits() ? 'habits' : location.hash === '#inbox' ? 'inbox' : 'tasks';
+const startDay = () => addDays(todayKey(), !phone.matches && state.settings.startYesterday ? -1 : 0);
 let taskDrafts = [];
 let activeGroup;
 let pending = 0;
@@ -49,11 +58,17 @@ const habitOrder = installHabitOrder(async (id, period, targetId, after, focus) 
   }
   if (saved && focus) root.querySelector(`[data-habit="${id}"] .habit-handle`)?.focus();
 });
-function toast(message, undo = false) {
+function toast(message, undo = false, view) {
   clearTimeout(toastTimer);
   toastElement.innerHTML = `${escape(message)}${undo ? '<button data-action="undo">Undo</button>' : ''}`;
+  if (view) {
+    const button = document.createElement('button');
+    button.textContent = 'View';
+    button.onclick = () => { toastElement.classList.remove('visible'); view(); };
+    toastElement.append(button);
+  }
   toastElement.classList.add('visible');
-  toastTimer = setTimeout(() => toastElement.classList.remove('visible'), 6500);
+  toastTimer = setTimeout(() => toastElement.classList.remove('visible'), phone.matches ? 3600 : 6500);
 }
 
 function celebrate(anchor) {
@@ -63,7 +78,7 @@ function celebrate(anchor) {
   layer.setAttribute('popover', 'manual');
   layer.setAttribute('aria-hidden', 'true');
   document.body.append(layer);
-  layer.showPopover();
+  layer.showPopover?.();
   const colors = [state.settings.accent, '#ec849d', '#ecc964', '#5ebfa4', '#9b8bda'];
   const x = anchor.left + anchor.width / 2;
   const y = anchor.top + anchor.height / 2;
@@ -173,6 +188,7 @@ function updateStatus() {
   if (element) {
     element.textContent = label;
     element.classList.toggle('needs-attention', saveError || syncPaused);
+    element.classList.toggle('saving', pending > 0);
   }
   const preferenceStatus = preferences.querySelector('.preferences-status');
   if (preferenceStatus) preferenceStatus.textContent = label;
@@ -238,7 +254,12 @@ function render() {
   activeGroup = activeGroup === 'inbox' || state.groups.some(group => group.id === activeGroup) ? activeGroup : state.groups[0].id;
   const lists = state.lists.filter(list => list.groupId === activeGroup);
   const today = todayKey();
-  app.innerHTML = `
+  if (phone.matches) {
+    const oldKey = app.firstElementChild?.dataset.page;
+    const scroll = app.querySelector('.phone-scroll')?.scrollTop;
+    app.innerHTML = phonePage(state, phoneTab(), habits ? habitDay : viewStart, today);
+    if (scroll && oldKey === app.firstElementChild.dataset.page) app.querySelector('.phone-scroll').scrollTop = scroll;
+  } else app.innerHTML = `
     <header class="topbar">
       <div class="top-left">
         <button class="brand" data-action="rename-planner" title="Rename your planner">${escape(state.name)}</button>
@@ -313,9 +334,21 @@ function openDialog(title, body, drawer = false) {
   dialog.innerHTML = `<div class="dialog-head"><h2>${escape(title)}</h2>${iconButton('close', 'Close dialog', 'close')}</div><div class="dialog-body">${body}</div>`;
   dialog.setAttribute('aria-label', title);
   if (!dialog.open) dialog.showModal();
+  positionPhoneSheet();
   dialog.scrollTop = 0;
   return dialog.querySelector('.dialog-body');
 }
+
+// iOS shrinks the visual viewport, but leaves fixed dialogs on the layout viewport.
+function positionPhoneSheet() {
+  if (!dialog.open) return;
+  const viewport = window.visualViewport;
+  const inset = phone.matches && viewport && Math.abs(viewport.scale - 1) < 0.01
+    ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop) : 0;
+  dialog.style.setProperty('--keyboard', inset + 'px');
+}
+window.visualViewport?.addEventListener('resize', positionPhoneSheet);
+window.visualViewport?.addEventListener('scroll', positionPhoneSheet);
 
 function habitDialog(id, name, period) {
   const habit = state.habits?.find(item => item.id === id);
@@ -337,6 +370,7 @@ function habitDialog(id, name, period) {
     }
     if (!days.length || form.ariaBusy === 'true') return;
     form.ariaBusy = 'true';
+    const newId = habit ? null : uid();
     const saved = await commit(next => {
       if (habit) {
         const item = next.habits.find(item => item.id === id);
@@ -344,7 +378,7 @@ function habitDialog(id, name, period) {
         changeHabitSchedule(item, todayKey(), days, item.schedules.at(-1).paused);
         if (habitPeriod(item) !== nextPeriod) moveHabit(next.habits, id, nextPeriod);
       } else {
-        next.habits.push({ id: uid(), name: title, period: nextPeriod, schedules: [{ from: data.get('start'), days, paused: false }], completed: [] });
+        next.habits.push({ id: newId, name: title, period: nextPeriod, schedules: [{ from: data.get('start'), days, paused: false }], completed: [] });
       }
     }, habit ? 'Habit updated' : 'Habit added');
     if (!form.isConnected) return;
@@ -352,6 +386,7 @@ function habitDialog(id, name, period) {
     if (saved) {
       dialog.close();
       if (!habit && habitDay < data.get('start')) selectHabitDay(data.get('start'));
+      if (!habit && phone.matches) app.querySelector(`[data-action="habit-toggle"][data-id="${newId}"]`)?.scrollIntoView({ block: 'nearest' });
     } else error.textContent = toastElement.textContent;
   };
 
@@ -418,6 +453,7 @@ function captureDialog() {
   let draft;
   try { draft = JSON.parse(localStorage.getItem(captureDraftKey())); } catch {}
   if (!draft || typeof draft.title !== 'string' || !/^capture-[a-f0-9-]{36}$/i.test(draft.id)) draft = { id: `capture-${uid()}`, title: '' };
+  if (phone.matches) return phoneCapture(draft);
   openDialog('Quick capture', `<form id="capture-form"><label class="sr-only" for="capture-title">Task to capture</label><input id="capture-title" name="title" class="capture-input" placeholder="What’s on your mind?" value="${escape(draft.title)}" maxlength="1000" required autocomplete="off" autofocus><div class="capture-destination">${icon('inbox')} Inbox <span>Organise it later</span></div><div class="capture-status" role="status" aria-live="polite"></div><div class="capture-bottom"><span class="capture-shortcut">Q here · ⌃⌥Space on your Mac</span><button class="primary">Add to Inbox</button></div><p class="hint companion-status">Checking Mac shortcut…</p></form>`);
   dialog.classList.add('capture-dialog');
   const form = dialog.querySelector('form');
@@ -464,6 +500,75 @@ function captureDialog() {
       } finally { pending--; updateStatus(); }
     });
     saveQueue = operation.catch(() => {});
+  };
+}
+
+function phoneCapture(draft) {
+  const today = todayKey();
+  const choices = [[null, 'Inbox'], [today, 'Today'], [addDays(today, 1), 'Tomorrow']];
+  const extra = validDate(draft.date) ? draft.date : phoneTab() === 'tasks' && viewStart > today ? viewStart : null;
+  if (extra && !choices.some(([date]) => date === extra)) choices.push([extra, formatDate(extra, { day: 'numeric', month: 'short' })]);
+  let index = Math.max(0, choices.findIndex(([date]) => date === draft.date));
+  const body = openDialog('Quick capture', `<form id="phone-capture-form">
+    <input name="title" aria-label="Task name" maxlength="1000" autocomplete="off" required autofocus enterkeyhint="done" placeholder="What’s on your mind?" value="${escape(draft.title)}">
+    <div class="phone-destinations" role="group" aria-label="Save task to">${choices.map(([, label], i) => `<button type="button" data-choice="${i}">${label}</button>`).join('')}</div>
+    <div class="capture-status" role="status"></div><button type="submit" class="primary"></button>
+  </form>`);
+  dialog.classList.add('phone-sheet');
+  const form = body.querySelector('form');
+  const input = form.elements.title;
+  const submit = form.querySelector('[type=submit]');
+  const status = form.querySelector('.capture-status');
+  const buttons = [...form.querySelectorAll('[data-choice]')];
+  const key = captureDraftKey();
+  const update = () => {
+    buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+    submit.disabled = !input.value.trim();
+    submit.textContent = 'Add to ' + choices[index][1];
+  };
+  const remember = () => {
+    draft = { id: draft.id, title: input.value, date: choices[index][0] };
+    try {
+      if (draft.title) localStorage.setItem(key, JSON.stringify(draft));
+      else localStorage.removeItem(key);
+    } catch {}
+    update();
+  };
+  buttons.forEach((button, i) => button.onclick = () => {
+    index = i;
+    remember();
+    input.focus({ preventScroll: true });
+  });
+  input.oninput = remember;
+  update();
+  input.focus();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!input.value.trim() || input.readOnly) return;
+    remember();
+    const [date, label] = choices[index];
+    input.readOnly = submit.disabled = true;
+    buttons.forEach(button => { button.disabled = true; });
+    status.textContent = 'Saving…';
+    const saved = await commit({ type: 'capture', ...draft });
+    if (!saved) {
+      status.textContent = toastElement.textContent + ' Retry when connected.';
+      buttons.forEach(button => { button.disabled = false; });
+      input.readOnly = submit.disabled = false;
+      return;
+    }
+    try { if (JSON.parse(localStorage.getItem(key))?.id === draft.id) localStorage.removeItem(key); } catch {}
+    if (form.isConnected && dialog.open) dialog.close();
+    const task = state.tasks.find(t => t.id === draft.id);
+    if (!task || task.date !== date || task.listId) { toast('Already saved in your planner'); return; }
+    const tab = date ? 'tasks' : 'inbox';
+    function reveal() {
+      if (phoneTab() !== tab || (date && date !== viewStart)) selectPhoneTab(tab, date);
+      app.querySelector(`[data-action="toggle"][data-id="${draft.id}"]`)?.scrollIntoView({ block: 'nearest' });
+    }
+    const visible = phoneTab() === tab && (!date || date === viewStart);
+    if (visible) reveal();
+    toast('Added to ' + label, false, visible ? null : reveal);
   };
 }
 
@@ -682,9 +787,9 @@ async function updatePreference(key, value) {
     next.settings[key] = value;
     if (key === 'autoRollover' && value) next.lastRollover = addDays(todayKey(), -1);
   });
-  if (saved && key === 'startYesterday') await navigate(addDays(todayKey(), value ? -1 : 0));
+  if (saved && key === 'startYesterday' && !phone.matches) await navigate(startDay());
   if (saved && key === 'days') await refresh();
-  if (saved && key === 'timeZone') { observedToday = habitDay = todayKey(); await navigate(addDays(todayKey(), state.settings.startYesterday ? -1 : 0)); }
+  if (saved && key === 'timeZone') { observedToday = habitDay = todayKey(); await navigate(startDay()); }
   syncPreferences(preferences, state.settings);
   if (!saved) preferences.querySelector('.preferences-status').textContent = 'Couldn’t save. Please try again.';
 }
@@ -753,7 +858,7 @@ function followToday() {
   const today = todayKey();
   if (today === observedToday) return false;
   if (viewStart === observedToday || viewStart === addDays(observedToday, -1)) {
-    viewStart = addDays(today, state.settings.startYesterday ? -1 : 0);
+    viewStart = startDay();
   }
   if (habitDay === observedToday) habitDay = today;
   observedToday = today;
@@ -795,6 +900,30 @@ function selectHabitDay(day) {
   if (focusCalendar) app.querySelector('.habit-date.selected')?.focus({ preventScroll: true });
 }
 
+function selectPhoneTab(tab, date = todayKey()) {
+  window.history.replaceState(window.history.state, '', '#' + tab);
+  toastElement.classList.remove('visible');
+  if (tab === 'tasks') navigate(date);
+  else if (tab === 'habits') selectHabitDay(date);
+  else render();
+}
+
+function phoneDate(day) {
+  if (!validDate(day)) return;
+  if (inHabits()) selectHabitDay(day);
+  else if (phoneTab() === 'inbox') selectPhoneTab('tasks', day);
+  else navigate(day);
+}
+
+installPhoneSwipes(app, offset => {
+  if (phoneTab() !== 'inbox') phoneDate(addDays(inHabits() ? habitDay : viewStart, offset));
+});
+phone.addEventListener('change', () => {
+  if (!state) return;
+  if (viewStart === observedToday || viewStart === addDays(observedToday, -1)) viewStart = startDay();
+  render();
+});
+
 window.addEventListener('hashchange', () => {
   if (!state) return;
   if (dialog.open) dialog.close();
@@ -809,6 +938,20 @@ document.addEventListener('click', async event => {
   const { action, id } = button.dataset;
   switch (action) {
     case 'close': dialog.close(); break;
+    case 'phone-tab': selectPhoneTab(button.dataset.tab); break;
+    case 'phone-date': phoneDate(button.dataset.date); break;
+    case 'phone-menu': openDialog(state.name, phoneMenu()); break;
+    case 'phone-lists': openDialog('Groups and lists', phoneLists(state), true); break;
+    case 'phone-list': {
+      const list = state.lists.find(l => l.id === id);
+      if (!list) break;
+      const rows = tasksInList(state, id).filter(t => state.settings.showCompleted || !t.completed)
+        .sort((a, b) => taskOrder(a, 'list:' + id) - taskOrder(b, 'list:' + id));
+      openDialog(list.name, `<div class="phone-menu"><button data-action="phone-lists">${icon('left')}All lists</button></div>
+        ${rows.map(task => `<button class="search-result" data-action="task" data-id="${task.id}"><strong>${escape(task.title)}</strong>
+          <small>${task.completed ? 'Completed' : task.date ? formatDate(task.date) : 'Unscheduled'}</small></button>`).join('') || '<p class="empty">No tasks here.</p>'}`, true);
+      break;
+    }
     case 'navigate': {
       const offset = Number(button.dataset.offset);
       if (inHabits()) selectHabitDay(addDays(habitDay, offset));
@@ -817,13 +960,16 @@ document.addEventListener('click', async event => {
     }
     case 'today': {
       if (inHabits()) selectHabitDay(todayKey());
-      else navigate(addDays(todayKey(), state.settings.startYesterday ? -1 : 0));
+      else navigate(startDay());
       break;
     }
     case 'habit-day': selectHabitDay(button.dataset.date); break;
     case 'habit-new': habitDialog(null, button.dataset.name, button.dataset.periodChoice); break;
     case 'habit-edit': habitDialog(id); break;
-    case 'habit-toggle': await checkHabit(button); break;
+    case 'habit-toggle':
+      if (phone.matches) button.disabled = true;
+      try { await checkHabit(button); } finally { button.disabled = false; }
+      break;
     case 'habit-manage': openDialog('Manage habits', habitManager(state.habits), true); break;
     case 'habit-archive': {
       const current = state.habits.find(habit => habit.id === id);
@@ -844,7 +990,10 @@ document.addEventListener('click', async event => {
     }
     case 'view': await commit(next => { next.settings.days = Number(button.dataset.days); }); await refresh(); break;
     case 'group': activeGroup = id; render(); break;
-    case 'toggle': toggleTask(id, button.getBoundingClientRect()); break;
+    case 'toggle':
+      if (phone.matches) button.disabled = true;
+      try { await toggleTask(id, button.getBoundingClientRect()); } finally { button.disabled = false; }
+      break;
     case 'edit-title': editTitle(id, button.closest('[data-task]')); break;
     case 'capture': captureDialog(); break;
     case 'inbox': activeGroup = 'inbox'; render(); break;
@@ -863,7 +1012,8 @@ document.addEventListener('click', async event => {
       dialog.querySelector('form').onsubmit = event => {
         event.preventDefault();
         const date = new FormData(event.currentTarget).get('date');
-        if (inHabits()) selectHabitDay(date);
+        if (phone.matches) phoneDate(date);
+        else if (inHabits()) selectHabitDay(date);
         else navigate(date);
         dialog.close();
       }; break;
@@ -1073,7 +1223,7 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.key.toLowerCase() === 'q') { event.preventDefault(); captureDialog(); return; }
-  if (event.key.toLowerCase() === 't') navigate(addDays(todayKey(), state.settings.startYesterday ? -1 : 0));
+  if (event.key.toLowerCase() === 't') navigate(startDay());
   if (event.key.toLowerCase() === 'n') { event.preventDefault(); app.querySelector('.new-task input')?.focus(); }
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') navigate(addDays(viewStart, event.key === 'ArrowLeft' ? -1 : 1));
   if (['1', '3', '5', '7'].includes(event.key)) commit(next => { next.settings.days = Number(event.key); });
@@ -1105,7 +1255,7 @@ try {
   const result = await (isCloud ? withDeadline(request('/api/state')) : request('/api/state'));
   state = result.state;
   revision = result.revision;
-  viewStart = addDays(todayKey(), state.settings.startYesterday ? -1 : 0);
+  viewStart = startDay();
   observedToday = habitDay = todayKey();
   render();
   if (new URL(location.href).searchParams.get('capture') === '1') { window.history.replaceState({}, '', location.pathname); captureDialog(); }

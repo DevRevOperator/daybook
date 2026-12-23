@@ -54,7 +54,7 @@ async function body(request) {
   return JSON.parse(Buffer.concat(chunks).toString());
 }
 
-const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.ttf': 'font/ttf', '.otf': 'font/otf', '.svg': 'image/svg+xml' };
+const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.ttf': 'font/ttf', '.otf': 'font/otf', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
 let companion = { seenAt: 0, shortcut: '⌃⌥Space', available: false };
 const server = http.createServer(async (request, response) => {
   try {

@@ -10,6 +10,14 @@ The hosted app is [Daybook](https://devrevoperator.github.io/daybook/), publishe
 
 Cloud saves require sign-in and database authorization. Each user has a separate versioned planner document. Conflicting edits reload the current saved revision and ask you to repeat the change. A compatible habit check-in can be reapplied automatically to that revision. Cloud snapshots are recovery points within Supabase. Export a backup for independent storage.
 
+## Install on an iPhone
+
+Open [Daybook](https://devrevoperator.github.io/daybook/) in Safari. Choose **Share → Add to Home Screen**, enable **Open as Web App** if shown, and select **Add**. Launch the new icon and sign in with the approved Google account.
+
+On a phone, Daybook opens to **Habits**. Tap a row to check it off or the arrow for details. Swipe the checklist to change days, swipe the date strip to change weeks, or tap the date to jump. **Add a task** stays available on Habits, Today and Inbox. Choose Inbox, Today or Tomorrow and save. Tap the planner name for lists, search, recurring tasks and preferences.
+
+The phone and desktop share the same online planner and time zone. A connection is required. Wait for saving to finish before closing. The service worker provides an offline notice and does not cache planner records or login responses.
+
 ## Run
 
 Double-click **Start Daybook.command**, or run these commands from this folder.

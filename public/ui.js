@@ -3,6 +3,8 @@ import { parseDate } from './model.js';
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 export const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const paths = {
+  enter: '<path d="M20 5v8H5m5-5-5 5 5 5"/>',
+  expand: '<path d="m6 9 6 6 6-6"/>',
   morning: '<path d="M2 17h20M5 21h14M6 17a6 6 0 0 1 12 0M12 3v4m-3-1 3-3 3 3M3 9l2 2m16-2-2 2"/>',
   afternoon: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
   evening: '<path d="M2 17h20M5 21h14M6 17a6 6 0 0 1 12 0M12 3v4m-3-2 3 3 3-3M3 9l2 2m16-2-2 2"/>',

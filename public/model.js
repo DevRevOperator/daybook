@@ -98,7 +98,8 @@ export function unlinkLists(state, listIds) {
   state.lists = state.lists.filter(list => !ids.has(list.id));
 }
 
-export function captureTask(state, { id, title, notes = '' }) {
+export function captureTask(state, { id, title, notes = '' }, date = null) {
+  if (date !== null && !validDate(date)) throw new Error('Choose a valid capture date.');
   if (typeof id !== 'string' || !/^capture-[a-f0-9-]{36}$/i.test(id)) throw new Error('Invalid capture identifier.');
   if (typeof title !== 'string' || !title.trim() || title.trim().length > 1000 || typeof notes !== 'string' || notes.length > 50000) throw new Error('Enter a task of 1–1,000 characters.');
   // A retry after a lost response must never create a duplicate.
@@ -108,7 +109,7 @@ export function captureTask(state, { id, title, notes = '' }) {
     return false;
   }
   const order = Date.now();
-  state.tasks.push({ id, title: title.trim(), notes, date: null, listId: null, completed: false, completedAt: null, color: '', order, dayOrder: order, listOrder: order, ruleId: null, occurrenceDate: null, createdAt: new Date().toISOString() });
+  state.tasks.push({ id, title: title.trim(), notes, date, listId: null, completed: false, completedAt: null, color: '', order, dayOrder: order, listOrder: order, ruleId: null, occurrenceDate: null, createdAt: new Date().toISOString() });
   return true;
 }
 
