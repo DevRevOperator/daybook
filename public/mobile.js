@@ -6,7 +6,7 @@ export const phoneQuery = '(max-width: 700px), (pointer: coarse) and (max-width:
 const tabs = [['tasks', 'Today', 'calendar'], ['inbox', 'Inbox', 'inbox'], ['habits', 'Habits', 'habits']];
 const button = (action, name, label) => `<button data-action="${action}">${icon(name)}${label}</button>`;
 
-export function phoneMenu() {
+export function phoneMenu(cloud = false) {
   return `<div class="phone-menu">
     ${button('search', 'search', 'Find a task')}
     ${button('phone-lists', 'tasks', 'Groups and lists')}
@@ -14,6 +14,7 @@ export function phoneMenu() {
     ${button('habit-manage', 'habits', 'Manage habits')}
     ${button('calendar', 'calendar', 'Go to a date')}
     ${button('settings', 'settings', 'Preferences')}
+    ${cloud ? button('agents', 'agents', 'Connected agents') : ''}
     ${button('data', 'download', 'Backups and data')}
   </div>`;
 }

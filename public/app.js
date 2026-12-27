@@ -11,6 +11,7 @@ import { preferencesMarkup, syncPreferences, mascotSVG } from './preferences.js'
 import { isCloud, initializeStorage, plannerFetch, captureDraftKey, signOut, restartSignIn, accountLabel } from './storage.js';
 import { withDeadline, cloudStartupError } from './auth.js';
 import { phoneQuery, phonePage, phoneMenu, phoneLists, installPhoneSwipes } from './mobile.js';
+import { connectedAgents } from './connected-agents.js';
 
 const app = document.querySelector('#app');
 if ('serviceWorker' in navigator && window.isSecureContext) {
@@ -760,6 +761,8 @@ function settingsDialog() {
   preferencesOpen = true;
   if (!preferences.childElementCount) preferences.innerHTML = preferencesMarkup();
   if (isCloud && !preferences.querySelector('[data-setting="timeZone"]')) {
+    preferences.querySelector('.preferences-scroll').insertAdjacentHTML('afterbegin',
+      '<button class="preferences-link agents-link" data-action="agents">Connected agents <span aria-hidden="true">›</span></button>');
     const zones = [...new Set([state.settings.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone, ...Intl.supportedValuesOf('timeZone')])].filter(Boolean);
     preferences.querySelector('.local-preferences').insertAdjacentHTML('beforeend', `<label class="field timezone-field"><span>Planner timezone</span><select data-setting="timeZone" aria-label="Planner timezone">${zones.map(zone => `<option value="${escape(zone)}">${escape(zone)}</option>`).join('')}</select></label><button class="preferences-link" data-action="account">Account & sign out</button>`);
   }
@@ -940,7 +943,7 @@ document.addEventListener('click', async event => {
     case 'close': dialog.close(); break;
     case 'phone-tab': selectPhoneTab(button.dataset.tab); break;
     case 'phone-date': phoneDate(button.dataset.date); break;
-    case 'phone-menu': openDialog(state.name, phoneMenu()); break;
+    case 'phone-menu': openDialog(state.name, phoneMenu(isCloud)); break;
     case 'phone-lists': openDialog('Groups and lists', phoneLists(state), true); break;
     case 'phone-list': {
       const list = state.lists.find(l => l.id === id);
@@ -1043,6 +1046,11 @@ document.addEventListener('click', async event => {
     case 'export': try { downloadJSON(await request('/api/export'), `daybook-${todayKey()}.json`); } catch (error) { toast(error.message); } break;
     case 'download-backup': try { downloadJSON(await request(`/api/backups/${id}`), `daybook-snapshot-${id}.json`); } catch (error) { toast(error.message); } break;
     case 'account': accountDialog(); break;
+    case 'agents':
+      if (!isCloud || window.top !== window) break;
+      if (preferencesOpen) closePreferences();
+      connectedAgents(openDialog('Connected agents', '', true));
+      break;
     case 'sign-out': await saveQueue; try { await signOut(); } catch (error) { toast(error.message); } break;
     case 'import': document.querySelector('#import-file').click(); break;
     case 'help': helpDialog(); break;

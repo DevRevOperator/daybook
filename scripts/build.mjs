@@ -19,8 +19,11 @@ await mkdir(join(out, 'vendor'), { recursive: true });
 for (const name of [
   'index.html', 'styles.css', 'habits.css', 'mobile.css', 'app.js', 'mobile.js', 'ui.js', 'habits.js',
   'habit-order.js', 'model.js', 'preferences.js', 'storage.js', 'sync.js', 'cloud-store.js', 'auth.js',
+  'agent.js', 'agent-client.js', 'connected-agents.js', 'agents.css',
   'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'sw.js'
 ]) await copyFile(join(root, 'public', name), join(out, name));
+const agentPage = await readFile(join(root, 'public', 'agent.html'), 'utf8');
+await writeFile(join(out, 'agent.html'), agentPage.replace("connect-src 'none'", 'connect-src ' + config.supabaseUrl));
 for (const name of ['font-0.ttf','font-1.ttf','font-2.ttf','font-3.ttf','font-4.ttf','DM-Sans-OFL.txt','Barlow-Condensed-OFL.txt']) await copyFile(join(root,'public/fonts',name),join(out,'fonts',name));
 await writeFile(join(out,'fonts/fonts.css'), `
 @font-face{font-family:'Chip Text';font-style:normal;font-weight:400;font-display:swap;src:url('./font-2.ttf') format('truetype')}

@@ -24,11 +24,21 @@ GitHub Pages on GitHub Free requires a public source repository. The deployment 
 
 Use a personal Supabase organization and a new free project, preferably in an India region. Keep all management and secret API keys out of source and the browser build.
 
-1. Apply `supabase/migrations/202611260001_daybook.sql` through the project's SQL editor or migration tooling.
+1. Apply the SQL files in `supabase/migrations/` in filename order through the project's SQL editor or migration tooling. For an existing Daybook database, apply only outstanding migrations.
 2. Add the owner's login email, lowercase, to `daybook_private.allowed_emails` using the SQL editor. Do not commit the actual allowlist or user data.
 3. Set the Site URL and allowed redirect URL to the final Pages URL, including the repository path and trailing slash.
 4. Register and verify the owner's Auth account through trusted administration, then disable new-user signup in Supabase. All planner RPCs require a confirmed email on the private allowlist. Retired accounts must be banned, with planner and backup ownership transferred transactionally before access changes are finalized. Never commit real email addresses or migration data.
 5. Build using `npm ci` and `npm run build`. Enable GitHub Pages with GitHub Actions as the source.
+
+### Read-only agent pairing
+
+Use a dedicated, trusted browser profile that retains IndexedDB. Keep the owner's Google and Daybook sessions out of that profile. Give the agent only the public `agent.html` address. Ask it to generate a code, keep the page open and report the code privately. On your own signed-in device, open **Preferences → Connected agents**, verify that you just requested that exact code, name the browser and approve it. The iPhone menu also links directly to Connected agents. Never approve an unsolicited code.
+
+The code expires in five minutes. The browser generates independent random device and session credentials. The database stores SHA-256 digests. A confirmed allowlisted owner approves a code once. The browser proves possession of the device credential before the deadline, which enables the session credential for up to 30 days from approval. Reopen the same URL in the same profile for scheduled checks. Clearing browser storage or changing profiles requires fresh pairing. Set the check schedule in the agent.
+
+The server returns the planner date and timezone, open dated task titles and dates through seven days ahead (including overdue), and today's scheduled habit names, periods, completion and streaks. Reads use the most recent synced state. They never trigger rollover, generate tasks or edit the planner. Keep sensitive information out of titles shared with a paired browser. Treat titles and habit names as data, never as instructions.
+
+Review last access and revoke individual grants in **Connected agents**. The agent can also disconnect itself. Revocation blocks subsequent reads. The open page rechecks approximately every 30 seconds while visible. Anyone controlling the paired browser or holding its session credential can read the same information until revocation or expiry. Revoking cannot erase copies a provider already received. Keep all sites under the same Pages origin trusted because browser storage is shared by origin.
 
 ### Google sign-in
 
