@@ -4,7 +4,7 @@ import { manageAgents } from './storage.js';
 const when = iso => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const active = session => !session.revokedAt && !session.expired;
 const operations = {create_task:'Added a task', edit_task:'Edited a task', create_habit:'Added a habit',
-  edit_habit:'Edited a habit', check_habit:'Updated a check-in'};
+  edit_habit:'Edited a habit', check_habit:'Updated a check-in', log_habit_value:'Updated a habit number'};
 
 function entry(session) {
   const status = session.revokedAt ? 'Revoked' : session.expired ? 'Expired'
@@ -21,6 +21,12 @@ function entry(session) {
       <p>Editors can see and update all open dated tasks and active habits. They can create both, reschedule or complete tasks, and change today’s check-ins. They can’t access notes, delete items or change recurring task rules.</p>
       <button type="button" class="secondary" data-permission="${escape(session.id)}" data-enable="${!session.canEdit}"
         aria-label="${session.canEdit ? 'Make read-only' : 'Allow editing for'} ${escape(session.name)}">${session.canEdit ? 'Make read-only' : 'Allow task & habit editing'}</button>
+    </details>
+    <details class="agent-permission">
+      <summary>Habit numbers · ${session.canMeasure ? (session.canEdit ? 'View & log' : 'View only') : 'Off'}</summary>
+      <p>Share today’s numbers, units, goals and progress summaries for visible habits. Editors can set today’s total for scheduled habits. Past daily entries, goals and units can’t be edited here. Notes stay private.</p>
+      <button type="button" class="secondary" data-numbers="${escape(session.id)}" data-enable="${!session.canMeasure}"
+        aria-label="${session.canMeasure ? 'Hide habit numbers from' : 'Share habit numbers with'} ${escape(session.name)}">${session.canMeasure ? 'Hide habit numbers' : 'Share habit numbers'}</button>
     </details>` : ''}
     ${active(session) ? `<button class="danger" data-revoke="${escape(session.id)}">Revoke access</button>` : ''}
   </article>`;
@@ -42,7 +48,7 @@ export function connectedAgents(body) {
         <input id="agent-name" required maxlength="48" placeholder="e.g. Dot"></label>
       <section class="agent-scope"><strong>Read only · 30 days</strong>
         <p>Unfinished task titles and dates through the next 7 days, including overdue tasks. Today’s habits, check-ins and streaks.</p>
-        <p>No notes, undated tasks, lists or backups. You can enable editing once connected.</p></section>
+        <p>No notes, undated tasks, lists or backups. Editing and habit numbers are separate permissions you can enable once connected.</p></section>
       <label class="agent-check"><input type="checkbox" required>
         <span>I requested this code and trust everyone who can use this browser to see these reminders.</span></label>
       <button class="primary">Approve read-only access</button>
@@ -82,6 +88,10 @@ export function connectedAgents(body) {
         const changed = await manageAgents(action, args);
         message.textContent = !changed ? 'This browser is no longer connected.' : args.enabled
           ? 'Task and habit editing enabled. Refresh the agent page to use it.' : 'Editing turned off. This browser is read-only.';
+      } else if (action === 'set_measurements') {
+        const changed = await manageAgents(action, args);
+        message.textContent = !changed ? 'This browser is no longer connected.' : args.enabled
+          ? 'Habit numbers shared. Reload the agent page to see them.' : 'Habit numbers hidden from this browser.';
       } else if (action === 'revoke') {
         await manageAgents(action, args);
         message.textContent = 'Access revoked. New reads are blocked.';
@@ -107,6 +117,8 @@ export function connectedAgents(body) {
   }
   refresh.onclick = () => load();
   list.onclick = event => {
+    const numbers = event.target.closest('[data-numbers]');
+    if (numbers) return load('set_measurements', { session_id: numbers.dataset.numbers, enabled: numbers.dataset.enable === 'true' });
     const button = event.target.closest('[data-permission]');
     if (button) return load('set_editing', { session_id: button.dataset.permission, enabled: button.dataset.enable === 'true' });
     const id = event.target.closest('[data-revoke]')?.dataset.revoke;

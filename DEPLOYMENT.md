@@ -49,6 +49,11 @@ The browser exposes labelled controls, stable item IDs and command names in the 
 | `create_habit` | name, period, days, start | Start today or later. Days are distinct integers from Sunday (0) to Saturday (6). |
 | `edit_habit` | id, name, period, days | Use morning, afternoon, evening, night or other. Changes preserve check-in history. |
 | `check_habit` | id, done | Boolean for today only, on a scheduled day. |
+| `log_habit_value` | id, unit, value | Requires editing and number sharing. Provide the exact current unit and an absolute JSON number from 0 through 999999999. Replaces today’s total for a scheduled, active habit with tracking enabled. Leaves completion unchanged. |
+
+**Habit numbers** starts off for each pairing. Only the owner can enable it using **Connected agents**. The owner can turn this permission off without disconnecting the browser. The `daybook_agent_set_measurements` RPC accepts the session ID and an enabled boolean. The agent must reload the page after a client update.
+
+When `canMeasure` is true, a reader sees progress for today’s scheduled habits in `habits`. An editor sees it on active habits in `editing.habits`. The optional `measurement` contains `unit`, `goal`, `todayValue`, `remaining` and summaries under `stats.days7`, `stats.days30` and `stats.allTime`. A missing value is null and zero counts. Each summary includes `logged`, `average` and `atGoal` measured against the current goal. Only today’s absolute reading is exposed individually. The agent cannot change the unit or goal, delete values, set a date, or retrieve raw history. Revoking editing makes shared numbers view-only. Turning off number sharing also blocks subsequent number writes.
 
 Habit notes and dated reflections are optional fields in the owner's versioned planner. They sync with the planner and are included in owner exports and backups. Both agent projections omit these fields.
 

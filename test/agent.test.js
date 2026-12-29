@@ -27,7 +27,7 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     grant usage on schema auth to authenticated, anon;
     insert into auth.users values ('${alice}','alice@example.test',now()),('${bob}','bob@example.test',now()),('${stranger}','other@example.test',now());
     alter default privileges in schema public grant execute on functions to anon, authenticated;`);
-  for (const file of ['202611260001_daybook.sql', '202612230001_agent_pairing.sql', '202612290001_agent_edits.sql']) {
+  for (const file of ['202611260001_daybook.sql', '202612230001_agent_pairing.sql', '202612290001_agent_edits.sql', '202612290002_agent_measurements.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'));
   }
   await db.exec("insert into daybook_private.allowed_emails values ('alice@example.test'),('bob@example.test')");
@@ -66,7 +66,11 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
   ];
   state.habits.forEach((h,i) => h.id='h'+i);
   state.habits[0].notes = {cue:'Private cue', entries:{[today]:'Personal reflection'}};
-  state.habits[0].measurement = { enabled:true, unit:'private_unit', goal:30, values:{[today]:23847} };
+  state.habits[0].measurement = { enabled:true, unit:'private_unit', goal:30, values:{[today]:23847,[day(-1)]:0,[day(-6)]:30} };
+  state.habits[1].measurement = { enabled:true, unit:'steps', goal:5000, values:{[day(-1)]:4200} };
+  state.habits[2].measurement = { enabled:false, unit:'paused_unit', goal:null, values:{[day(-7)]:500} };
+  state.habits[3].measurement = { enabled:true, unit:'archive_unit', goal:null, values:{} };
+  state.habits[4].measurement = { enabled:true, unit:'km', goal:null, values:{} };
   validateState(state);
   await login(alice);
   await db.query('select daybook_save(0,$1)', [JSON.stringify(state)]);
@@ -91,7 +95,9 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     await assert.rejects(read(p.token), /permission denied/);
     const [grant] = await rpc('sessions');
     assert.ok(grant.pending);
-    assert.deepEqual(Object.keys(grant).sort(), ['approvedAt','canEdit','expired','expiresAt','id','lastCommand','lastReadAt','lastWriteAt','name','pending','reads','revokedAt','writes']);
+    assert.deepEqual(Object.keys(grant).sort(), ['approvedAt','canEdit','canMeasure','expired','expiresAt','id','lastCommand','lastReadAt','lastWriteAt','name','pending','reads','revokedAt','writes']);
+    assert.equal(grant.canMeasure, false);
+    assert.equal(await rpc('set_measurements',{session_id:grant.id,enabled:true}),false);
     assert.equal(grant.canEdit,false);
     assert.equal(await rpc('set_editing',{session_id:grant.id,enabled:true}),false);
     await login(bob);
@@ -205,6 +211,93 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     await login();
   });
 
+  const reading = { id:'h1', unit:'steps', value:6800 };
+  const log = (fields, revision=6, date=today) => change('log_habit_value',fields,revision,p.token,date);
+  await t.test('numbers need separate consent for each paired browser and only return aggregates', async () => {
+    assert.deepEqual(await log(reading),{error:'denied'});
+    await login(alice);
+    const [grant] = await rpc('sessions');
+    const share = enabled => rpc('set_measurements',{session_id:grant.id, enabled});
+    await login(bob);
+    assert.equal(await share(true),false);
+    await login();
+    await assert.rejects(share(true),/permission denied/);
+    await assert.rejects(db.query("select daybook_private.agent_measurement('{}',current_date)"),/permission denied/);
+    await login(alice);
+    assert.equal(await share(true),true);
+    assert.equal((await rpc('sessions'))[0].canMeasure,true);
+    assert.equal(await rpc('set_editing',{session_id:grant.id,enabled:false}),true);
+    await login();
+    const reader=await read(p.token);
+    assert.equal(reader.canMeasure,true);
+    assert.equal(reader.editing,undefined);
+    const steps = reader.habits.find(h=>h.name==='Walk').measurement;
+    assert.equal(steps.unit,'steps');
+    assert.equal(steps.goal,5000);
+    assert.equal(steps.todayValue,null);
+    assert.equal(steps.remaining,null);
+    assert.deepEqual(steps.stats.days7,{average:4200,logged:1,atGoal:0});
+    assert.doesNotMatch(JSON.stringify(reader),/values|archive_unit|paused_unit|notes|Private cue|Personal reflection|Hidden future|"id"/);
+    assert.deepEqual(await log(reading),{error:'denied'});
+    await login(alice);
+    assert.equal(await rpc('set_editing',{session_id:grant.id,enabled:true}),true);
+    await login();
+    const editor=await read(p.token);
+    assert.doesNotMatch(JSON.stringify(editor),/values|archive_unit|paused_unit|notes|Private cue|Personal reflection|Hidden paused/);
+    assert.deepEqual(editor.editing.habits[0].measurement.stats.days7,{average:7959,logged:3,atGoal:2});
+    assert.deepEqual(editor.editing.habits[1].measurement,steps);
+    assert.equal(editor.editing.habits[2].measurement,undefined);
+    assert.deepEqual(editor.editing.habits[3].measurement.stats.days7,{average:null,logged:0,atGoal:null});
+    assert.equal(editor.editing.habits[3].measurement.goal,null);
+    await login(alice);
+    assert.equal(await share(false),true);
+    await login();
+    assert.doesNotMatch(JSON.stringify(await read(p.token)),/measurement|private_unit|canMeasure/);
+    assert.deepEqual(await log(reading),{error:'denied'});
+    await login(alice);
+    await share(true);
+    await login();
+  });
+
+  await t.test('only a total for the current scheduled day can change, without changing the check-in', async () => {
+    for (const value of [-1,1e9,'5000',null,false,{},[]]) {
+      assert.deepEqual(await log({...reading,value}),{error:'invalid'});
+    }
+    for (const extra of [{date:day(-1)},{unit:'km'},{goal:10},{done:false},{id:'h2',unit:'paused_unit'},{id:'h4',unit:'km'},{notes:{}},{values:{}}]) {
+      assert.deepEqual(await log({...reading,...extra}),{error:'invalid'});
+    }
+    assert.deepEqual(await log({id:'h1',value:7}),{error:'invalid'});
+    assert.deepEqual(await log({...reading,id:'h3'}),{error:'stale'});
+    assert.deepEqual(await log(reading,6,day(-1)),{error:'stale'});
+    assert.deepEqual(await log(reading,5),{error:'stale'});
+    assert.deepEqual(await log({...reading,value:0}),{ok:true});
+    const zero=(await read(p.token)).editing.habits[1].measurement;
+    assert.equal(zero.todayValue,0);
+    assert.equal(zero.remaining,5000);
+    assert.deepEqual(zero.stats.days30,{logged:2,atGoal:0,average:2100});
+    assert.deepEqual(await log(reading,6),{error:'stale'});
+    assert.deepEqual(await log(reading,7),{ok:true});
+    assert.deepEqual(await log(reading,8),{ok:true,unchanged:true});
+    const updated=(await read(p.token)).editing.habits[1].measurement;
+    assert.equal(updated.remaining,0);
+    assert.equal(updated.todayValue,6800);
+    assert.deepEqual(updated.stats.allTime,{average:5500,logged:2,atGoal:1});
+    assert.deepEqual(await log({id:'h0',unit:'private_unit',value:12.5},8),{ok:true});
+    assert.equal((await read(p.token)).editing.habits[0].measurement.remaining,17.5);
+    await login(alice);
+    const result=(await db.query('select daybook_load() as data')).rows[0].data;
+    assert.equal(result.revision,9);
+    const saved=validateState(result.state);
+    const expected=structuredClone(state.habits[1]);
+    expected.measurement.values[today]=6800;
+    assert.deepEqual(saved.habits[1],expected);
+    assert.deepEqual(saved.habits[0].notes,state.habits[0].notes);
+    const [audit]=await rpc('sessions');
+    assert.equal(audit.writes,8);
+    assert.equal(audit.lastCommand,'log_habit_value');
+    await login();
+  });
+
   await t.test('disabled accounts, allowlist removal and revocation block working tokens', async () => {
     for (const status of ["banned_until=now() + interval '1 day'",'deleted_at=now()','email_confirmed_at=null']) {
       await db.exec('reset role; update auth.users set ' + status);
@@ -220,7 +313,9 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     await login(alice);
     const [grant] = await rpc('sessions');
     assert.equal(await rpc('revoke', {session_id:grant.id}), true);
+    assert.equal(await rpc('set_measurements',{session_id:grant.id,enabled:true}),false);
     await login();
+    assert.deepEqual(await log(reading,9),{error:'denied'});
     assert.deepEqual(await change('create_task',task,6),{error:'denied'});
     assert.equal(await read(p.token), null);
     assert.equal(await claim(p.device), false);

@@ -45,6 +45,12 @@
 .agent-tools .agent-buttons { flex: none; }
 .agent-tools > .agent-buttons { justify-content: flex-start; }
 .agent-tools > .agent-buttons button { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.agent-progress { padding: 9px 12px; margin-top: 8px; background: var(--shelf); border-radius: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.agent-progress strong { font-weight: 600; }
+.agent-progress small { font-size: 12px; margin-top: 3px; }
+.agent-tools li:has(.agent-progress) { display: block; }
+.agent-tools li:has(.agent-progress) .agent-buttons { margin-top: 6px; flex-wrap: wrap; justify-content: flex-start; }
+#agent-editor strong { overflow-wrap: anywhere; }
 .agent-tools summary { padding: 14px 0; color: var(--muted); cursor: pointer; font-size: 14px; }
 #agent-editor { padding: 24px; max-width: min(420px,94vw); }
 #agent-editor h2 { margin: 0 0 20px; font-size: 22px; }

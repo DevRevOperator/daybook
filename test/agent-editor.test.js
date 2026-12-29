@@ -73,3 +73,48 @@ test('agent markup describes every action, distinguishes dates and never interpo
   assert.deepEqual(editFields(form,'edit_habit',item),{id:'read',name:'Stretch',period:'night',days:[2,5]});
   assert.deepEqual(editFields(form,'check_habit',item),{id:'read',done:false});
 });
+
+test('shared progress shows the target, recorded days, missing values and zero distinctly', () => {
+  const summary = { average:3456.123, logged:3, atGoal:2 };
+  const measurement = { unit:'steps', goal:5000, todayValue:null, remaining:null,
+    stats:{days7:summary,days30:summary,allTime:summary} };
+  const item = {id:'walk',name:'Walk <outside>',period:'morning',days:[2],dueToday:true,doneToday:false,effective:today,measurement};
+  const data = {today, timeZone:'Asia/Kolkata', habits:[{...item,streak:1}],editing:{tasks:[],habits:[item]}};
+  const view = editorView(data);
+  assert.match(view,/No entry · Goal 5,000/);
+  assert.match(view,/Last 7 days · Avg 3,456.123 · 3 days logged · 2 at goal/);
+  assert.match(view,/data-today-value="" data-remaining=""/);
+  assert.match(view,/Set today’s total in steps for Walk &lt;outside&gt;/);
+  assert.match(view,/data-command="log_habit_value"/);
+  measurement.todayValue=0;
+  measurement.remaining=5000;
+  assert.match(editorView(data),/steps · 0 · Goal 5,000 · 5,000 to go/);
+  measurement.remaining=0;
+  measurement.todayValue=5100;
+  assert.match(editorView(data),/Goal reached/);
+  measurement.unit='"><script>';
+  assert.doesNotMatch(editorView(data),/<script>/);
+  item.dueToday=false;
+  data.habits=[];
+  assert.doesNotMatch(editorView(data),/data-command="log_habit_value"/);
+  delete item.measurement;
+  assert.doesNotMatch(editorView(data),/agent-progress|log_habit_value/);
+});
+
+test('a number save transmits only the selected habit, expected unit and total', () => {
+  const item = {id:'walk',name:'Walk <outside>',measurement:{unit:'km',todayValue:0}};
+  const html = editorForm({today,timeZone:'Asia/Kolkata'},'log_habit_value',item);
+  assert.match(html,/Today’s total in km/);
+  assert.match(html,/type="number" required/);
+  assert.match(html,/value="0"/);
+  assert.match(html,/Save total/);
+  assert.doesNotMatch(html,/<outside>|type="date"|type="checkbox"/);
+  const form = new FormData();
+  for (const key of ['date','goal','unit','done','id','notes']) form.set(key,'unrelated');
+  const read=()=>editFields(form,'log_habit_value',item);
+  assert.equal(read().value,null);
+  form.set('value','0');
+  assert.deepEqual(read(),{id:'walk',unit:'km',value:0});
+  form.set('value','3.75');
+  assert.deepEqual(read(),{id:'walk',unit:'km',value:3.75});
+});
