@@ -1,5 +1,6 @@
 import { dateKey, parseDate, addDays, validDate, habitDue, habitSchedule, habitStreak, habitPeriod, habitPeriods } from './model.js';
 import { escape, formatDate, icon, iconButton, weekdayNames } from './ui.js';
+import { habitNotes } from './habit-notes.js';
 
 const week = [1, 2, 3, 4, 5, 6, 0];
 
@@ -178,6 +179,7 @@ export function habitForm(habit, name, date, today, period = 'other') {
     </fieldset>
     ${habit ? `<p class="hint" id="habit-effective">${scheduleHint(habit, today)}</p>`
       : `<label class="field"><span>Start date</span><input name="start" type="date" required min="2000-01-01" max="2100-12-31" value="${date}"></label>`}
+    ${habitNotes(habit, date, today)}
     <div role="alert" class="habit-error"></div>
     <div class="actions">
       ${habit ? `<button class="text-button habit-archive" type="button" data-action="habit-archive" data-id="${habit.id}">${paused ? 'Restore' : 'Archive'}</button>` : '<button type="button" class="secondary" data-action="close">Cancel</button>'}

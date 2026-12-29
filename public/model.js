@@ -260,6 +260,15 @@ export function validateState(state) {
     check(Array.isArray(habits) && habits.length <= 1000 && habits.every(habit => habit && id(habit.id)) && unique(habits), 'Invalid habit identifiers.');
     for (const habit of habits) {
       check(text(habit.name, 120) && habit.name.trim(), 'Give the habit a name.');
+      if (habit.notes !== undefined) {
+        const notes = habit.notes;
+        check(notes && typeof notes === 'object' && !Array.isArray(notes) &&
+          Object.entries(notes).every(([key, value]) => key === 'entries'
+            ? value && typeof value === 'object' && !Array.isArray(value) &&
+              Object.entries(value).every(([date, entry]) => validDate(date) && text(entry, 4000))
+            : ['cue', 'craving', 'behaviour', 'reward'].includes(key) && text(value, 500)),
+        'Invalid private habit notes.');
+      }
       check(habit.period === undefined || (typeof habit.period === 'string' && Object.hasOwn(habitPeriods, habit.period)), 'Invalid habit time of day.');
       check(Array.isArray(habit.schedules) && habit.schedules.length > 0, 'Missing habit schedule.');
       let previous = '';

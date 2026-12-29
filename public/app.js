@@ -1,6 +1,7 @@
 import { escape, weekdayNames, formatDate, icon, iconButton } from './ui.js';
 import { habitPage, habitManager, habitHistory, habitForm, setupWeekdays, scheduleHint } from './habits.js';
 import { installHabitOrder } from './habit-order.js';
+import { setupHabitNotes } from './habit-notes.js';
 import {
   dateKey, dateInTimeZone, addDays, parseDate, validDate, validateState, reorderItem, moveList,
   moveTask, isInboxTask, taskOrder, tasksInList, unlinkLists, changeHabitSchedule, moveHabit, habitPeriod, habitPeriods
@@ -357,6 +358,7 @@ function habitDialog(id, name, period) {
   const form = body.querySelector('form');
   const error = form.querySelector('.habit-error');
   setupWeekdays(form);
+  const readNotes = setupHabitNotes(form, habit);
   if (!habit) form.elements.title.focus();
   form.onsubmit = async event => {
     event.preventDefault();
@@ -372,15 +374,22 @@ function habitDialog(id, name, period) {
     if (!days.length || form.ariaBusy === 'true') return;
     form.ariaBusy = 'true';
     const newId = habit ? null : uid();
+    const notes = readNotes();
     const saved = await commit(next => {
       if (habit) {
         const item = next.habits.find(item => item.id === id);
+        if (JSON.stringify(item.notes) !== JSON.stringify(habit.notes)) {
+          throw new Error('Your notes changed on another device. Copy your draft before reopening this habit.');
+        }
         item.name = title;
         changeHabitSchedule(item, todayKey(), days, item.schedules.at(-1).paused);
         if (habitPeriod(item) !== nextPeriod) moveHabit(next.habits, id, nextPeriod);
       } else {
         next.habits.push({ id: newId, name: title, period: nextPeriod, schedules: [{ from: data.get('start'), days, paused: false }], completed: [] });
       }
+      const updated = next.habits.find(item => item.id === (id || newId));
+      if (notes) updated.notes = notes;
+      else delete updated.notes;
     }, habit ? 'Habit updated' : 'Habit added');
     if (!form.isConnected) return;
     form.ariaBusy = 'false';
@@ -396,10 +405,14 @@ function habitDialog(id, name, period) {
   let month = habitDay;
   updateHabitHistory = () => {
     const item = state.habits?.find(item => item.id === id);
-    if (!item || item.name !== habit.name || habitPeriod(item) !== habitPeriod(habit) || JSON.stringify(item.schedules) !== JSON.stringify(habit.schedules)) {
+    if (!item || item.name !== habit.name || habitPeriod(item) !== habitPeriod(habit) || JSON.stringify(item.schedules) !== JSON.stringify(habit.schedules) || JSON.stringify(item.notes) !== JSON.stringify(habit.notes)) {
       // Keep the user's draft visible, but don't let it replace a newer schedule.
-      error.textContent = 'This habit changed on another device. Close and reopen it to review the latest version.';
-      for (const control of form.elements) control.disabled = true;
+      error.textContent = 'This habit changed on another device. Copy any draft notes before reopening it.';
+      for (const control of form.elements) {
+        if (control.matches('fieldset')) continue;
+        if (control.matches('textarea,input[type="text"]')) control.readOnly = true;
+        else control.disabled = true;
+      }
       history.hidden = true;
       return;
     }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { requestPairing } from '../public/agent-client.js';
-import { dateInTimeZone, addDays, newState, habitStreak } from '../public/model.js';
+import { dateInTimeZone, addDays, newState, habitStreak, validateState } from '../public/model.js';
 import { phoneMenu } from '../public/mobile.js';
 
 test('agent page is independent of owner authentication', async () => {
@@ -27,7 +27,7 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     grant usage on schema auth to authenticated, anon;
     insert into auth.users values ('${alice}','alice@example.test',now()),('${bob}','bob@example.test',now()),('${stranger}','other@example.test',now());
     alter default privileges in schema public grant execute on functions to anon, authenticated;`);
-  for (const file of ['202611260001_daybook.sql', '202612230001_agent_pairing.sql']) {
+  for (const file of ['202611260001_daybook.sql', '202612230001_agent_pairing.sql', '202612290001_agent_edits.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'));
   }
   await db.exec("insert into daybook_private.allowed_emails values ('alice@example.test'),('bob@example.test')");
@@ -55,7 +55,7 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     { title: 'Today', date: today }, { title: 'Past', date: day(-3) }, { title: 'Week', date: day(7) },
     { title: 'Hidden later', date: day(8) }, { title: 'Hidden undated', date: null },
     { title: 'Hidden done', date: today, completed: true }, { title: 'Hidden skipped', date: today, skipped: true }
-  ].map(task => ({ completed: false, notes: 'Hidden notes', ...task }));
+  ].map((task,i) => ({ id:'t'+i, listId:'projects', color:'', order:i, completed:false, notes:'Hidden notes', ...task }));
   const schedule = (from, paused = false, days = [0,1,2,3,4,5,6]) => ({from, days, paused});
   state.habits = [
     { name: 'Read', schedules: [schedule(day(-6)), schedule(day(-4), true), schedule(day(-1))], completed: [day(-5), day(-1)] },
@@ -64,6 +64,9 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     { name: 'Hidden paused', schedules: [schedule(today,true)], completed: [] },
     { name: 'Hidden future', schedules: [schedule(day(1))], completed: [] }
   ];
+  state.habits.forEach((h,i) => h.id='h'+i);
+  state.habits[0].notes = {cue:'Private cue', entries:{[today]:'Personal reflection'}};
+  validateState(state);
   await login(alice);
   await db.query('select daybook_save(0,$1)', [JSON.stringify(state)]);
   await login();
@@ -87,7 +90,9 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     await assert.rejects(read(p.token), /permission denied/);
     const [grant] = await rpc('sessions');
     assert.ok(grant.pending);
-    assert.deepEqual(Object.keys(grant).sort(), ['approvedAt','expired','expiresAt','id','lastReadAt','name','pending','reads','revokedAt']);
+    assert.deepEqual(Object.keys(grant).sort(), ['approvedAt','canEdit','expired','expiresAt','id','lastCommand','lastReadAt','lastWriteAt','name','pending','reads','revokedAt','writes']);
+    assert.equal(grant.canEdit,false);
+    assert.equal(await rpc('set_editing',{session_id:grant.id,enabled:true}),false);
     await login(bob);
     assert.deepEqual(await rpc('sessions'), []);
     assert.equal(await rpc('revoke', { session_id: grant.id }), false);
@@ -129,11 +134,80 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     await assert.rejects(db.query('select * from daybook_private.agent_sessions'), /permission denied/);
   });
 
+  const change = (command,fields,version,token=p.token,date=today) => rpc('change',{
+    session_secret:token, expected_revision:version, planner_day:date, command, fields:JSON.stringify(fields)
+  });
+  const task = {title:'Read a chapter', date:day(2)};
+  const habit = {name:'Breathe', period:'morning', days:[1,3,5], start:day(1)};
+  await t.test('editing is owner-controlled per browser, with private notes on both kinds of item', async () => {
+    const [grant] = await rpc('sessions');
+    const set = enabled => rpc('set_editing',{session_id:grant.id,enabled});
+    await login(bob);
+    assert.equal(await set(true),false);
+    await login();
+    await assert.rejects(set(true), /permission denied/);
+    assert.deepEqual(await change('create_task',task,1),{error:'denied'});
+    await login(alice);
+    assert.equal(await set(true),true);
+    await login();
+    assert.deepEqual(await change('create_task',task,1,p.device),{error:'denied'});
+    const view = await read(p.token);
+    assert.equal(view.editing.revision,1);
+    assert.deepEqual(view.editing.tasks.map(t=>t.id),['t1','t0','t2','t3']);
+    assert.deepEqual(view.editing.habits.map(h=>h.id),['h0','h1','h2','h4']);
+    assert.doesNotMatch(JSON.stringify(view), /Private cue|Personal reflection|Hidden notes|Hidden paused|Hidden undated|projects|entries|notes/);
+    for (const [cmd,fields] of [
+      ['create_task',{...task,notes:'secret'}],['create_task',{...task,title:' '}],['create_task',{...task,title:'😃'.repeat(501)}],
+      ['create_task',{...task,date:'2027-02-29'}],['create_task',{...task,date:day(-1)}],['create_task',{...task,title:null}],
+      ['create_habit',{...habit,days:[2,2]}],['create_habit',{...habit,days:['1']}],['create_habit',{...habit,days:[]}],
+      ['create_habit',{...habit,period:'bad'}],['create_habit',{...habit,notes:{}}],['delete_task',{id:'t0'}],
+      ['check_habit',{id:'h4',done:true}],['check_habit',{id:'h0',done:true,date:day(-1)}],
+      ['edit_habit',{id:'h0',name:'Test',days:[0],period:'night',notes:{}}],
+      ['edit_task',{id:'t0',...task,completed:false,listId:null}]
+    ]) assert.deepEqual(await change(cmd,fields,1),{error:'invalid'},cmd);
+    for (const id of ['t4','t5','t6','unknown']) {
+      assert.deepEqual(await change('edit_task',{id,...task,completed:true},1),{error:'stale'});
+    }
+    assert.deepEqual(await change('create_task',task,1,p.token,day(-1)),{error:'stale'});
+    assert.deepEqual(await change('create_task',task,1),{ok:true});
+    assert.deepEqual(await change('create_task',task,1),{error:'stale'});
+    assert.deepEqual(await change('edit_task',{id:'t0',...task,completed:true},2),{ok:true});
+    assert.deepEqual(await change('create_habit',habit,3),{ok:true});
+    assert.deepEqual(await change('check_habit',{id:'h0',done:true},4),{ok:true});
+    assert.deepEqual(await change('check_habit',{id:'h0',done:true},5),{ok:true,unchanged:true});
+    assert.deepEqual(await change('edit_habit',{id:'h0',name:'Read nightly',period:'night',days:[0]},5),{ok:true});
+    await login(alice);
+    const result=(await db.query('select daybook_load() as data')).rows[0].data;
+    assert.equal(result.revision,6);
+    const saved=validateState(result.state);
+    assert.equal(saved.tasks.length,state.tasks.length+1);
+    assert.equal(saved.tasks[0].listId,'projects');
+    assert.equal(saved.tasks[0].notes,'Hidden notes');
+    assert.equal(saved.tasks[0].completed,true);
+    assert.equal(saved.tasks[0].date,day(2));
+    assert.equal(saved.habits.at(-1).name,'Breathe');
+    assert.equal(saved.habits[0].schedules.at(-1).from,day(1));
+    assert.deepEqual(saved.habits[0].notes,state.habits[0].notes);
+    assert.deepEqual(saved.habits[0].completed,[day(-5),day(-1),today]);
+    assert.deepEqual(saved.settings,state.settings);
+    const [audit]=await rpc('sessions');
+    assert.equal(audit.writes,5);
+    assert.equal(audit.lastCommand,'edit_habit');
+    assert.equal(await set(false),true);
+    await login();
+    assert.equal((await read(p.token)).editing,undefined);
+    assert.deepEqual(await change('create_task',task,6),{error:'denied'});
+    await login(alice);
+    await set(true);
+    await login();
+  });
+
   await t.test('disabled accounts, allowlist removal and revocation block working tokens', async () => {
-    for (const change of ["banned_until=now() + interval '1 day'",'deleted_at=now()','email_confirmed_at=null']) {
-      await db.exec('reset role; update auth.users set ' + change);
+    for (const status of ["banned_until=now() + interval '1 day'",'deleted_at=now()','email_confirmed_at=null']) {
+      await db.exec('reset role; update auth.users set ' + status);
       await login();
       assert.equal(await read(p.token), null);
+      assert.deepEqual(await change('create_task',task,6),{error:'denied'});
       await db.exec('reset role; update auth.users set banned_until=null, deleted_at=null, email_confirmed_at=now()');
     }
     await db.exec("reset role; delete from daybook_private.allowed_emails where email='alice@example.test'");
@@ -144,6 +218,7 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     const [grant] = await rpc('sessions');
     assert.equal(await rpc('revoke', {session_id:grant.id}), true);
     await login();
+    assert.deepEqual(await change('create_task',task,6),{error:'denied'});
     assert.equal(await read(p.token), null);
     assert.equal(await claim(p.device), false);
   });

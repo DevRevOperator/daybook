@@ -3,16 +3,25 @@ import { manageAgents } from './storage.js';
 
 const when = iso => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const active = session => !session.revokedAt && !session.expired;
+const operations = {create_task:'Added a task', edit_task:'Edited a task', create_habit:'Added a habit',
+  edit_habit:'Edited a habit', check_habit:'Updated a check-in'};
 
 function entry(session) {
   const status = session.revokedAt ? 'Revoked' : session.expired ? 'Expired'
-    : session.pending ? 'Waiting for browser' : 'Read only';
+    : session.pending ? 'Waiting for browser' : session.canEdit ? 'Can edit' : 'Read only';
   return `<article>
     <div class="agent-row"><strong>${escape(session.name)}</strong><span>${status}</span></div>
     <div>Approved ${when(session.approvedAt)}</div>
     <div>${session.lastReadAt ? `Last read ${when(session.lastReadAt)} · ${session.reads} total` : 'No reads yet'}</div>
+    ${session.lastWriteAt ? `<div>${operations[session.lastCommand]} · ${when(session.lastWriteAt)} · ${session.writes} edits</div>` : ''}
     <div>${session.revokedAt ? 'Revoked ' + when(session.revokedAt)
       : (session.expired ? 'Expired ' : 'Expires ') + when(session.expiresAt)}</div>
+    ${active(session) && !session.pending ? `<details class="agent-permission">
+      <summary>Editing permissions</summary>
+      <p>Editors can see and update all open dated tasks and active habits. They can create both, reschedule or complete tasks, and change today’s check-ins. They can’t access notes, delete items or change recurring task rules.</p>
+      <button type="button" class="secondary" data-permission="${escape(session.id)}" data-enable="${!session.canEdit}"
+        aria-label="${session.canEdit ? 'Make read-only' : 'Allow editing for'} ${escape(session.name)}">${session.canEdit ? 'Make read-only' : 'Allow task & habit editing'}</button>
+    </details>` : ''}
     ${active(session) ? `<button class="danger" data-revoke="${escape(session.id)}">Revoke access</button>` : ''}
   </article>`;
 }
@@ -33,7 +42,7 @@ export function connectedAgents(body) {
         <input id="agent-name" required maxlength="48" placeholder="e.g. Dot"></label>
       <section class="agent-scope"><strong>Read only · 30 days</strong>
         <p>Unfinished task titles and dates through the next 7 days, including overdue tasks. Today’s habits, check-ins and streaks.</p>
-        <p>No edits, notes, undated tasks, lists or backups.</p></section>
+        <p>No notes, undated tasks, lists or backups. You can enable editing once connected.</p></section>
       <label class="agent-check"><input type="checkbox" required>
         <span>I requested this code and trust everyone who can use this browser to see these reminders.</span></label>
       <button class="primary">Approve read-only access</button>
@@ -69,6 +78,10 @@ export function connectedAgents(body) {
         }
         form.reset();
         message.textContent = 'Approved. The browser must connect before the code expires.';
+      } else if (action === 'set_editing') {
+        const changed = await manageAgents(action, args);
+        message.textContent = !changed ? 'This browser is no longer connected.' : args.enabled
+          ? 'Task and habit editing enabled. Refresh the agent page to use it.' : 'Editing turned off. This browser is read-only.';
       } else if (action === 'revoke') {
         await manageAgents(action, args);
         message.textContent = 'Access revoked. New reads are blocked.';
@@ -94,6 +107,8 @@ export function connectedAgents(body) {
   }
   refresh.onclick = () => load();
   list.onclick = event => {
+    const button = event.target.closest('[data-permission]');
+    if (button) return load('set_editing', { session_id: button.dataset.permission, enabled: button.dataset.enable === 'true' });
     const id = event.target.closest('[data-revoke]')?.dataset.revoke;
     if (id) load('revoke', { session_id: id });
   };

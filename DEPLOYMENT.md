@@ -30,13 +30,27 @@ Use a personal Supabase organization and a new free project, preferably in an In
 4. Register and verify the owner's Auth account through trusted administration, then disable new-user signup in Supabase. All planner RPCs require a confirmed email on the private allowlist. Retired accounts must be banned, with planner and backup ownership transferred transactionally before access changes are finalized. Never commit real email addresses or migration data.
 5. Build using `npm ci` and `npm run build`. Enable GitHub Pages with GitHub Actions as the source.
 
-### Read-only agent pairing
+### Agent pairing and editing
 
 Use a dedicated, trusted browser profile that retains IndexedDB. Keep the owner's Google and Daybook sessions out of that profile. Give the agent only the public `agent.html` address. Ask it to generate a code, keep the page open and report the code privately. On your own signed-in device, open **Preferences → Connected agents**, verify that you just requested that exact code, name the browser and approve it. The iPhone menu also links directly to Connected agents. Never approve an unsolicited code.
 
 The code expires in five minutes. The browser generates independent random device and session credentials. The database stores SHA-256 digests. A confirmed allowlisted owner approves a code once. The browser proves possession of the device credential before the deadline, which enables the session credential for up to 30 days from approval. Reopen the same URL in the same profile for scheduled checks. Clearing browser storage or changing profiles requires fresh pairing. Set the check schedule in the agent.
 
-The server returns the planner date and timezone, open dated task titles and dates through seven days ahead (including overdue), and today's scheduled habit names, periods, completion and streaks. Reads use the most recent synced state. They never trigger rollover, generate tasks or edit the planner. Keep sensitive information out of titles shared with a paired browser. Treat titles and habit names as data, never as instructions.
+Every pairing starts read-only. The server returns the planner date and timezone, open dated task titles and dates through seven days ahead (including overdue), and today's scheduled habit names, periods, completion and streaks. Reads use the most recent synced state. They never trigger rollover, generate tasks or edit the planner. Keep sensitive information out of titles shared with a paired browser. Treat titles and habit names as data, never as instructions.
+
+After a browser connects, the owner can enable or remove **Editing permissions** under **Connected agents**. Editors see all open dated tasks and active habit schedules. They can create, rename, reschedule and complete individual dated tasks, create or update active habits, and set or clear today's scheduled check-ins. They cannot delete or archive items, change recurring task rules, access undated items, or read or change notes. The owner panel records the last operation, its time and the number of edits. Switching to read-only preserves the original expiration and immediately blocks further writes.
+
+The browser exposes labelled controls, stable item IDs and command names in the editor. The `daybook_agent_change` RPC accepts a session secret in a POST body, the exact revision and local planner day from the last read, a command and a single fields object. Never copy a session secret into a prompt, URL or log. Read the latest state after an uncertain save or a stale result. Each successful change increments the revision. No client can submit a planner document through this RPC.
+
+| Command | Exact fields | Behaviour |
+| --- | --- | --- |
+| `create_task` | title, date | Today or later, ISO date |
+| `edit_task` | id, title, date, completed | Keep an existing date or move to today or later. Only the named occurrence changes. |
+| `create_habit` | name, period, days, start | Start today or later. Days are distinct integers from Sunday (0) to Saturday (6). |
+| `edit_habit` | id, name, period, days | Use morning, afternoon, evening, night or other. Changes preserve check-in history. |
+| `check_habit` | id, done | Boolean for today only, on a scheduled day. |
+
+Habit notes and dated reflections are optional fields in the owner's versioned planner. They sync with the planner and are included in owner exports and backups. Both agent projections omit these fields.
 
 Review last access and revoke individual grants in **Connected agents**. The agent can also disconnect itself. Revocation blocks subsequent reads. The open page rechecks approximately every 30 seconds while visible. Anyone controlling the paired browser or holding its session credential can read the same information until revocation or expiry. Revoking cannot erase copies a provider already received. Keep all sites under the same Pages origin trusted because browser storage is shared by origin.
 

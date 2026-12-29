@@ -212,3 +212,18 @@
   .view-switch button { width: 25px; }
   .section-switch a { padding-inline: 8px; }
 }
+
+.habit-notes { margin: 18px 0; border-block: 1px solid var(--line); }
+.habit-notes summary { padding: 14px 0; cursor: pointer; font-size: 14px; font-weight: 500; }
+.habit-notes summary small { float: right; color: var(--muted); font-size: 12px; font-weight: 400; }
+.habit-notes p { margin: 0 0 15px; }
+.habit-notes fieldset { padding: 0; margin: 0 0 16px; min-width: 0; border: none; border-bottom: 1px solid var(--line); }
+.habit-notes legend { margin-bottom: 12px; padding: 0; font-weight: 600; }
+.habit-notes .field { margin-bottom: 12px; }
+.habit-notes .field textarea { min-height: 98px; }
+.reflection-index { border-top: 1px solid var(--line); }
+.reflection-index div { max-height: 260px; overflow-y: auto; }
+.reflection-index button { width: 100%; padding: 10px 8px; text-align: left; border-top: 1px solid var(--line); line-height: 1.55; }
+.reflection-index button:hover { background: var(--shelf); }
+.reflection-index strong { display: block; color: var(--muted); font-size: 12px; }
+.reflection-index span { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }

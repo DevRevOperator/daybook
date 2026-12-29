@@ -11,7 +11,7 @@ export const currentUser = () => user;
 export const captureDraftKey = () => isCloud ? `daybook.captureDraft.${user?.id || 'signed-out'}` : 'daybook.captureDraft';
 
 export async function manageAgents(action, args = {}) {
-  if (!user || window.top !== window || !['sessions', 'approve', 'revoke'].includes(action)) {
+  if (!user || window.top !== window || !['sessions', 'approve', 'revoke', 'set_editing'].includes(action)) {
     throw new Error('Open Daybook directly and sign in to manage access.');
   }
   const { data, error } = await client.rpc('daybook_agent_' + action, args);
