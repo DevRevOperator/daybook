@@ -66,6 +66,7 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
   ];
   state.habits.forEach((h,i) => h.id='h'+i);
   state.habits[0].notes = {cue:'Private cue', entries:{[today]:'Personal reflection'}};
+  state.habits[0].measurement = { enabled:true, unit:'private_unit', goal:30, values:{[today]:23847} };
   validateState(state);
   await login(alice);
   await db.query('select daybook_save(0,$1)', [JSON.stringify(state)]);
@@ -155,7 +156,7 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     assert.equal(view.editing.revision,1);
     assert.deepEqual(view.editing.tasks.map(t=>t.id),['t1','t0','t2','t3']);
     assert.deepEqual(view.editing.habits.map(h=>h.id),['h0','h1','h2','h4']);
-    assert.doesNotMatch(JSON.stringify(view), /Private cue|Personal reflection|Hidden notes|Hidden paused|Hidden undated|projects|entries|notes/);
+    assert.doesNotMatch(JSON.stringify(view), /Private cue|Personal reflection|Hidden notes|Hidden paused|Hidden undated|projects|entries|notes|private_unit|23847|measurement/);
     for (const [cmd,fields] of [
       ['create_task',{...task,notes:'secret'}],['create_task',{...task,title:' '}],['create_task',{...task,title:'😃'.repeat(501)}],
       ['create_task',{...task,date:'2027-02-29'}],['create_task',{...task,date:day(-1)}],['create_task',{...task,title:null}],
@@ -163,6 +164,7 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
       ['create_habit',{...habit,period:'bad'}],['create_habit',{...habit,notes:{}}],['delete_task',{id:'t0'}],
       ['check_habit',{id:'h4',done:true}],['check_habit',{id:'h0',done:true,date:day(-1)}],
       ['edit_habit',{id:'h0',name:'Test',days:[0],period:'night',notes:{}}],
+      ['edit_habit',{id:'h0',name:'Test',days:[0],period:'night',measurement:{}}],
       ['edit_task',{id:'t0',...task,completed:false,listId:null}]
     ]) assert.deepEqual(await change(cmd,fields,1),{error:'invalid'},cmd);
     for (const id of ['t4','t5','t6','unknown']) {
@@ -188,6 +190,7 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     assert.equal(saved.habits.at(-1).name,'Breathe');
     assert.equal(saved.habits[0].schedules.at(-1).from,day(1));
     assert.deepEqual(saved.habits[0].notes,state.habits[0].notes);
+    assert.deepEqual(saved.habits[0].measurement,state.habits[0].measurement);
     assert.deepEqual(saved.habits[0].completed,[day(-5),day(-1),today]);
     assert.deepEqual(saved.settings,state.settings);
     const [audit]=await rpc('sessions');

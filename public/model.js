@@ -204,6 +204,39 @@ export function setHabitDone(habit, day, today, done) {
   if (!done) habit.completed = habit.completed.filter(date => date !== day);
 }
 
+export const maxHabitValue = 999999999;
+const validAmount = value => Number.isFinite(value) && value >= 0 && value <= maxHabitValue;
+
+export function measurementSettings(habit) {
+  const m = habit?.measurement;
+  return m && { enabled: m.enabled, unit: m.unit, goal: m.goal };
+}
+
+export function configureMeasurement(habit, settings) {
+  const values = habit.measurement?.values ?? {};
+  if (!settings) {
+    if (habit.measurement) habit.measurement.enabled = false;
+    return;
+  }
+  if (Object.keys(values).length && settings.unit !== habit.measurement.unit) {
+    throw new Error('This habit already has recorded values. Keep its original unit or create a new habit.');
+  }
+  habit.measurement = { ...settings, values };
+}
+
+// A missing entry is unknown. Zero is a real observation, even on an unchecked day.
+export function habitAverage(values, through, days) {
+  const start = days ? addDays(through, 1 - days) : '2000-01-01';
+  let sum = 0;
+  let count = 0;
+  for (const [date, value] of Object.entries(values)) {
+    if (date < start || date > through) continue;
+    sum += value;
+    count++;
+  }
+  return { count, average: count ? sum / count : null };
+}
+
 export function habitStreak(habit, today) {
   const completed = new Set(habit.completed);
   let streak = 0;
@@ -260,6 +293,13 @@ export function validateState(state) {
     check(Array.isArray(habits) && habits.length <= 1000 && habits.every(habit => habit && id(habit.id)) && unique(habits), 'Invalid habit identifiers.');
     for (const habit of habits) {
       check(text(habit.name, 120) && habit.name.trim(), 'Give the habit a name.');
+      if (habit.measurement !== undefined) {
+        const m = habit.measurement;
+        check(m && typeof m.enabled === 'boolean' && text(m.unit, 24) && m.unit.trim() === m.unit && m.unit, 'Enter a unit such as steps or minutes.');
+        check(m.goal === null || (validAmount(m.goal) && m.goal > 0), 'Enter a positive daily goal or leave it blank.');
+        check(m.values && typeof m.values === 'object' && !Array.isArray(m.values) &&
+          Object.entries(m.values).every(([date, value]) => validDate(date) && validAmount(value)), 'Invalid daily habit value.');
+      }
       if (habit.notes !== undefined) {
         const notes = habit.notes;
         check(notes && typeof notes === 'object' && !Array.isArray(notes) &&

@@ -2,11 +2,13 @@ import { escape, weekdayNames, formatDate, icon, iconButton } from './ui.js';
 import { habitPage, habitManager, habitHistory, habitForm, setupWeekdays, scheduleHint } from './habits.js';
 import { installHabitOrder } from './habit-order.js';
 import { setupHabitNotes } from './habit-notes.js';
+import { readingForm, setupMeasurement, setupReading } from './habit-measurements.js';
 import {
   dateKey, dateInTimeZone, addDays, parseDate, validDate, validateState, reorderItem, moveList,
-  moveTask, isInboxTask, taskOrder, tasksInList, unlinkLists, changeHabitSchedule, moveHabit, habitPeriod, habitPeriods
+  moveTask, isInboxTask, taskOrder, tasksInList, unlinkLists, changeHabitSchedule, moveHabit, habitPeriod, habitPeriods,
+  configureMeasurement, measurementSettings
 } from './model.js';
-import { habitCheckIn, savePlannerChange } from './sync.js';
+import { habitCheckIn, habitReading, savePlannerChange } from './sync.js';
 import { preferencesMarkup, syncPreferences, mascotSVG } from './preferences.js';
 
 import { isCloud, initializeStorage, plannerFetch, captureDraftKey, signOut, restartSignIn, accountLabel } from './storage.js';
@@ -359,6 +361,8 @@ function habitDialog(id, name, period) {
   const error = form.querySelector('.habit-error');
   setupWeekdays(form);
   const readNotes = setupHabitNotes(form, habit);
+  const readMeasurement = setupMeasurement(form);
+  const settingsChanged = item => JSON.stringify(measurementSettings(item)) !== JSON.stringify(measurementSettings(habit));
   if (!habit) form.elements.title.focus();
   form.onsubmit = async event => {
     event.preventDefault();
@@ -375,9 +379,11 @@ function habitDialog(id, name, period) {
     form.ariaBusy = 'true';
     const newId = habit ? null : uid();
     const notes = readNotes();
+    const measurement = readMeasurement();
     const saved = await commit(next => {
       if (habit) {
         const item = next.habits.find(item => item.id === id);
+        if (!item || settingsChanged(item)) throw new Error('Tracking changed on another device. Reopen the habit to review it.');
         if (JSON.stringify(item.notes) !== JSON.stringify(habit.notes)) {
           throw new Error('Your notes changed on another device. Copy your draft before reopening this habit.');
         }
@@ -388,6 +394,7 @@ function habitDialog(id, name, period) {
         next.habits.push({ id: newId, name: title, period: nextPeriod, schedules: [{ from: data.get('start'), days, paused: false }], completed: [] });
       }
       const updated = next.habits.find(item => item.id === (id || newId));
+      configureMeasurement(updated, measurement);
       if (notes) updated.notes = notes;
       else delete updated.notes;
     }, habit ? 'Habit updated' : 'Habit added');
@@ -405,7 +412,7 @@ function habitDialog(id, name, period) {
   let month = habitDay;
   updateHabitHistory = () => {
     const item = state.habits?.find(item => item.id === id);
-    if (!item || item.name !== habit.name || habitPeriod(item) !== habitPeriod(habit) || JSON.stringify(item.schedules) !== JSON.stringify(habit.schedules) || JSON.stringify(item.notes) !== JSON.stringify(habit.notes)) {
+    if (!item || settingsChanged(item) || item.name !== habit.name || habitPeriod(item) !== habitPeriod(habit) || JSON.stringify(item.schedules) !== JSON.stringify(habit.schedules) || JSON.stringify(item.notes) !== JSON.stringify(habit.notes)) {
       // Keep the user's draft visible, but don't let it replace a newer schedule.
       error.textContent = 'This habit changed on another device. Copy any draft notes before reopening it.';
       for (const control of form.elements) {
@@ -417,7 +424,10 @@ function habitDialog(id, name, period) {
       return;
     }
     const focusedDate = history.contains(document.activeElement) && document.activeElement.dataset.date;
+    const expanded = history.querySelector('.measure-month')?.open;
     history.innerHTML = habitHistory(item, month, todayKey());
+    const readings = history.querySelector('.measure-month');
+    if (readings && expanded) readings.open = true;
     form.querySelector('#habit-effective').textContent = scheduleHint(item, todayKey());
     if (focusedDate) history.querySelector(`[data-date="${focusedDate}"]`)?.focus({ preventScroll: true });
   };
@@ -437,6 +447,24 @@ function habitDialog(id, name, period) {
       history.querySelector(`[aria-label="${button.getAttribute('aria-label')}"]`)?.focus({ preventScroll: true });
     }
   };
+}
+
+function readingDialog(id, date) {
+  const habit = state.habits.find(item => item.id === id);
+  const today = todayKey();
+  if (!habit?.measurement?.enabled || date > today) return;
+  const original = habitReading(state, id, date);
+  const body = openDialog(habit.name, readingForm(habit, date, today), true);
+  const form = body.querySelector('form');
+  setupReading(form, habit.measurement, date, today, async (value, done) => {
+    const anchor = form.elements.done.getBoundingClientRect();
+    const saved = await commit({ ...original, value, done }, 'Habit updated');
+    if (!saved) return toastElement.textContent;
+    if (!form.isConnected || !dialog.open) return;
+    dialog.close();
+    if (done && !original.wasDone && date === todayKey()) celebrate(anchor);
+    app.querySelector(`[data-action="habit-reading"][data-id="${id}"]`)?.focus({ preventScroll: true });
+  });
 }
 
 async function checkHabit(button) {
@@ -982,6 +1010,7 @@ document.addEventListener('click', async event => {
     case 'habit-day': selectHabitDay(button.dataset.date); break;
     case 'habit-new': habitDialog(null, button.dataset.name, button.dataset.periodChoice); break;
     case 'habit-edit': habitDialog(id); break;
+    case 'habit-reading': readingDialog(id, button.dataset.date); break;
     case 'habit-toggle':
       if (phone.matches) button.disabled = true;
       try { await checkHabit(button); } finally { button.disabled = false; }

@@ -227,3 +227,47 @@
 .reflection-index button:hover { background: var(--shelf); }
 .reflection-index strong { display: block; color: var(--muted); font-size: 12px; }
 .reflection-index span { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+
+/* Opt-in daily numbers share the same controls on desktop and phone. */
+.habit-row .habit-details { flex: 1; }
+.habit-reading {
+  flex: none; min-width: 44px; max-width: 35%; min-height: 44px; margin-left: 10px;
+  padding: 0; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--habit-accent, var(--phone-accent));
+}
+.habit-reading span {
+  display: block; width: 100%; padding: 7px 10px; border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--paper)); overflow-wrap: anywhere;
+}
+.habit-reading:hover span { background: color-mix(in srgb, var(--accent) 17%, var(--paper)); }
+.measure-option { display: flex; align-items: center; gap: 10px; min-height: 40px; width: fit-content; cursor: pointer; font-size: 14px; font-weight: 500; }
+.measure-option input { margin: 0; width: 18px; height: 18px; accent-color: var(--accent); }
+.measure-option input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#measure-fields { min-width: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; border: 0; margin: 8px 0; padding: 0; }
+#measure-fields .field, #measure-fields .hint { margin: 0; }
+#measure-fields .hint { grid-column: 1 / -1; }
+#measure-fields [readonly] { background: var(--shelf); color: var(--muted); }
+.reading-date { color: var(--muted); font-size: 13px; margin-bottom: 24px; }
+#reading-form .field { margin-bottom: 8px; }
+#reading-form .field > span { color: var(--ink); font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+#reading-form input[name=reading] { font-size: 22px; font-variant-numeric: tabular-nums; }
+#reading-form .text-button { margin-right: auto; padding-left: 0; }
+#reading-form .actions { margin: 14px 0 24px; }
+.reading-goal { color: var(--muted); font-size: 13px; min-height: 19px; }
+.measure-averages { margin: 16px 0 22px; padding: 15px; border-radius: 12px; background: var(--shelf); }
+.measure-averages strong, .measure-recent, .measure-month { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.measure-averages dl { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px; margin: 15px 0; }
+.measure-averages dt, .measure-averages small { font-size: 11px; font-weight: 400; color: var(--muted); }
+.measure-averages dd { margin: 4px 0 0; font-weight: 600; font-size: 18px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.measure-averages small { display: block; margin-top: 4px; }
+.measure-averages .hint { margin: 0; }
+.measure-month { margin-top: 12px; }
+.measure-month summary { cursor: pointer; padding: 9px 0; }
+.measure-days { padding: 0; margin: 10px 0; list-style: none; font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.measure-days li { display: grid; align-items: center; grid-template-columns: 54px 1fr minmax(55px,auto); gap: 12px; min-height: 29px; }
+.measure-days time { color: var(--muted); }
+.measure-days span { text-align: right; }
+.measure-days progress { appearance: none; width: 100%; min-width: 0; height: 5px; border: 0; border-radius: 8px; overflow: hidden; background: var(--line); }
+.measure-days progress::-webkit-progress-bar { background: var(--line); }
+.measure-days progress::-webkit-progress-value { border-radius: 8px; background: var(--accent); }
+.measure-days progress::-moz-progress-bar { border-radius: 8px; background: var(--accent); }

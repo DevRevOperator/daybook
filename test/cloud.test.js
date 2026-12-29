@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { CloudStore } from '../public/cloud-store.js';
 import { newState, dateInTimeZone, habitStreak } from '../public/model.js';
-import { habitCheckIn, savePlannerChange } from '../public/sync.js';
+import { habitCheckIn, habitReading, savePlannerChange } from '../public/sync.js';
 
 test('cloud database isolates accounts and protects revisioned saves, captures, and backups', async t => {
   const db = new PGlite();
@@ -47,7 +47,8 @@ test('cloud database isolates accounts and protects revisioned saves, captures, 
     await t.test('habit history syncs through the private planner and survives a stale task save', async () => {
       const current = await store.load();
       const next = structuredClone(current.state);
-      next.habits.push({id:'reading',name:'Read',schedules:[{from:'2026-11-27',days:[5],paused:false}],completed:['2026-11-27']});
+      next.habits.push({id:'reading',name:'Read',schedules:[{from:'2026-11-27',days:[5],paused:false}],completed:['2026-11-27'],
+        measurement:{enabled:true,unit:'pages',goal:20,values:{'2026-11-27':21}},notes:{cue:'Coffee',entries:{'2026-11-27':'Read outside'}}});
       const saved = await store.handle('/api/state', {method:'PUT', body: JSON.stringify({revision:current.revision,state:next})});
       assert.equal(saved.status, 200);
       const stale = await store.handle('/api/state', {method:'PUT', body: JSON.stringify(current)});
@@ -72,6 +73,8 @@ test('cloud database isolates accounts and protects revisioned saves, captures, 
       const before=list.find(b=>b.reason==='before-import');
       const backup=await rpc('daybook_get_backup',{backup_id:before.id});assert.equal(backup.state.tasks[0].title,'Inbox task');
       assert.deepEqual(backup.state.habits[0].completed,['2026-11-27']);
+      assert.deepEqual(backup.state.habits[0].measurement.values,{'2026-11-27':21});
+      assert.equal(backup.state.habits[0].notes.entries['2026-11-27'],'Read outside');
       await login(bob);assert.equal((await rpc('daybook_load')).state,null);
       assert.equal((await db.query('select * from public.daybook_planners')).rows.length,0);
       assert.equal((await db.query('select * from public.daybook_backups')).rows.length,0);
@@ -146,6 +149,25 @@ test('cloud database isolates accounts and protects revisioned saves, captures, 
       assert.equal(habitStreak(persisted.habits[1], today()), 3);
       await assert.rejects(savePlannerChange(another, { ...move, period: 'afternoon', targetId: null }, writer(second), today), /another device/);
       assert.deepEqual((await store.load()).state.habits, persisted.habits);
+
+      // One device edits the number while another updates a checkmark.
+      const walk = persisted.habits[1];
+      walk.measurement = {enabled:true,unit:'steps',goal:5000,values:{}};
+      const ready = await writer(store)(persisted, backfill.saved.revision);
+      const initial = await second.load();
+      const reading = { ...habitReading(initial.state, 'walk', today()), value:4800 };
+      await savePlannerChange(ready, mark(ready, today(), false), writer(store), today);
+      const logged = await savePlannerChange(initial, reading, writer(second), today);
+      const synced = (await other().load()).state.habits[1];
+      assert.equal(synced.completed.includes(today()), false);
+      assert.deepEqual(synced.measurement.values, { [today()]:4800 });
+      assert.deepEqual(logged.saved.state.habits[1], synced);
+      const repeatReading = await savePlannerChange(initial, reading, writer(second), today);
+      assert.equal(repeatReading.before, null);
+      await assert.rejects(savePlannerChange(initial, { ...reading, value:7500 }, writer(second), today), /value changed/);
+      const otherDate = { ...habitReading(initial.state, 'walk', '2026-11-26'), value:0 };
+      await savePlannerChange(initial, otherDate, writer(second), today);
+      assert.deepEqual((await store.load()).state.habits[1].measurement.values, { [today()]:4800, '2026-11-26':0 });
     });
   } finally { await db.close(); }
 });

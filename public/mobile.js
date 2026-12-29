@@ -1,5 +1,6 @@
 import { addDays, parseDate, validDate, habitDue, habitPeriod, habitPeriods, habitStreak, isInboxTask, taskOrder } from './model.js';
 import { escape, formatDate, icon, weekdayNames } from './ui.js';
+import { readingButton } from './habit-measurements.js';
 
 export const phoneQuery = '(max-width: 700px), (pointer: coarse) and (max-width: 960px) and (max-height: 540px)';
 
@@ -58,6 +59,7 @@ function phoneRow(item, date, today, habit, listName) {
       <span class="phone-title"><span class="${item.color ? 'color-' + item.color : ''}">${label}</span>
       ${listName ? `<small>${escape(listName)}</small>` : ''}</span>
     </button>
+    ${habit ? readingButton(item, date, today) : ''}
     <button class="phone-detail" data-action="${habit ? 'habit-edit' : 'task'}" data-id="${item.id}"
       aria-label="Details for ${label}${streak ? ', ' + description : ''}">
       ${streak ? `<span>${icon('streak')}${streak}</span>` : ''}

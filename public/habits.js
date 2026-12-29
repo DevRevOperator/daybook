@@ -1,6 +1,7 @@
 import { dateKey, parseDate, addDays, validDate, habitDue, habitSchedule, habitStreak, habitPeriod, habitPeriods } from './model.js';
 import { escape, formatDate, icon, iconButton, weekdayNames } from './ui.js';
 import { habitNotes } from './habit-notes.js';
+import { averages, measurementFields, monthReadings, readingButton } from './habit-measurements.js';
 
 const week = [1, 2, 3, 4, 5, 6, 0];
 
@@ -75,6 +76,7 @@ function habitRow(habit, date, today) {
       ${streak ? `<span class="habit-streak" title="${streak} consecutive scheduled days">${icon('streak')}${streak}</span>` : ''}
       ${icon('right')}
     </button>
+    ${readingButton(habit, date, today)}
   </li>`;
 }
 
@@ -155,7 +157,9 @@ export function habitManager(habits) {
 export function habitHistory(habit, month, today) {
   const streak = habitStreak(habit, today);
   return `<div class="habit-totals"><span>${streak}-day streak</span><span>${habit.completed.length} total ${habit.completed.length === 1 ? 'check-in' : 'check-ins'}</span></div>
+    ${averages(habit.measurement, today)}
     ${monthGrid([habit], month, today, true)}
+    ${monthReadings(habit.measurement, month)}
     <p class="hint">Select a scheduled day to update its check-in. Rest days don’t break your streak.</p>`;
 }
 
@@ -179,6 +183,7 @@ export function habitForm(habit, name, date, today, period = 'other') {
     </fieldset>
     ${habit ? `<p class="hint" id="habit-effective">${scheduleHint(habit, today)}</p>`
       : `<label class="field"><span>Start date</span><input name="start" type="date" required min="2000-01-01" max="2100-12-31" value="${date}"></label>`}
+    ${measurementFields(habit)}
     ${habitNotes(habit, date, today)}
     <div role="alert" class="habit-error"></div>
     <div class="actions">
