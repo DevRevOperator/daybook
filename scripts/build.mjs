@@ -18,7 +18,7 @@ await rm(out, { recursive: true, force: true });
 await mkdir(join(out, 'fonts'), { recursive: true });
 await mkdir(join(out, 'vendor'), { recursive: true });
 for (const name of [
-  'index.html', 'styles.css', 'habits.css', 'mobile.css', 'app.js', 'mobile.js', 'ui.js', 'habits.js',
+  'index.html', 'styles.css', 'habits.css', 'mobile.css', 'app.js', 'mobile.js', 'ui.js', 'habits.js', 'waiting.js',
   'habit-order.js', 'habit-measurements.js', 'model.js', 'preferences.js', 'storage.js', 'sync.js', 'cloud-store.js', 'auth.js',
   'agent.js', 'agent-client.js', 'agent-editor.js', 'connected-agents.js', 'agents.css', 'habit-notes.js',
   'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'sw.js'

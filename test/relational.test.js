@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { requestPairing } from '../public/agent-client.js';
-import { addDays, dateInTimeZone, newState, validateState, maintain, habitStreak } from '../public/model.js';
+import { addDays, dateInTimeZone, newState, validateState, maintain, habitStreak, waitingTasks } from '../public/model.js';
 import { CloudStore, singleChange } from '../public/cloud-store.js';
+import { savePlannerChange } from '../public/sync.js';
 
 const migration = name => readFile(new URL('../supabase/migrations/' + name + '.sql', import.meta.url), 'utf8');
 const today = dateInTimeZone(new Date(), 'UTC');
@@ -399,6 +400,62 @@ test('upgrade a populated legacy database without replacing credentials, content
     assert.equal((await get()).state.habits[0].measurement.goal,7500);
   });
 
+  await t.test('waiting tasks round-trip across two cloud clients and exports while paired agents see only existing fields', async () => {
+    await login(alice);
+    const client = { rpc:async(name,args) => ({ data: await rpc(name.slice('daybook_'.length),args), error:null }) };
+    const desktop = new CloudStore(client,{owner:alice}), phone = new CloudStore(client,{owner:alice});
+    const snapshot = await desktop.load();
+    const mobile = await phone.load();
+    const capture = { type: 'capture', id: 'capture-' + crypto.randomUUID(), title: 'Ask for an update',
+      date: day(2), waitingOn: 'Private reviewer', listId: 'projects', notes: 'Private context' };
+    const write = async (state,revision) => {
+      const result = await desktop.handle('/api/state', { method:'PUT', body:json({ state, revision }) });
+      assert.equal(result.status,200);
+      return result.body;
+    };
+    const {saved} = await savePlannerChange(snapshot,capture,write,()=>today);
+    const seen = await phone.load(null,mobile.revision);
+    assert.deepEqual(seen.state, saved.state);
+    const [task] = waitingTasks(seen.state);
+    assert.equal(task.waitingOn,capture.waitingOn);
+    assert.equal(task.notes,capture.notes);
+    assert.equal(task.listId,capture.listId);
+    assert.deepEqual((await rpc('export')).state.tasks.at(-1), task);
+    const stale = await phone.handle('/api/state',{method:'PUT',body:json(mobile)});
+    assert.equal(stale.status,409);
+    assert.deepEqual(waitingTasks(stale.body.state),[task]);
+    await checkSize(alice);
+    await login(bob);
+    assert.equal(waitingTasks((await get()).state).length,0);
+    await login();
+    const feed = await read();
+    assert.deepEqual(feed.tasks.find(x=>x.title===capture.title),{title:capture.title,date:day(2)});
+    assert.doesNotMatch(json(feed), /waitingOn|Private reviewer|Private context/);
+    const edit = { id:task.id, title:task.title, date:day(5), completed:false };
+    assert.ok((await change(seen.revision,'edit_task',{...edit,waitingOn:'Other'})).error);
+    assert.deepEqual(await change(seen.revision,'edit_task',edit), {ok:true});
+    await login(alice);
+    const moved = await desktop.load();
+    assert.deepEqual(waitingTasks(moved.state),[{...task,date:day(5)}]);
+    await permit('editing',false);
+    await login();
+    const readonly = await read();
+    assert.deepEqual(readonly.tasks.find(x=>x.title===capture.title),{title:capture.title,date:day(5)});
+    assert.doesNotMatch(json(readonly), /waitingOn|Private reviewer|Private context|editing/);
+    assert.deepEqual(await change(moved.revision,'edit_task',edit),{error:'denied'});
+    await login(alice);
+    await permit('editing',true);
+    await login();
+    assert.deepEqual(await change(moved.revision,'edit_task',{...edit,completed:true}),{ok:true});
+    assert.ok(!(await read()).tasks.some(t => t.title === task.title));
+    await login(alice);
+    const completed = await phone.load();
+    assert.deepEqual(waitingTasks(completed.state),[]);
+    assert.equal(completed.state.tasks.at(-1).waitingOn,task.waitingOn);
+    assert.deepEqual(completed.state.habits,snapshot.state.habits);
+    await checkSize(alice);
+  });
+
   await t.test('snapshot rotation removes only expired, unreferenced blocks and keeps the migration copy',async () => {
     await login(bob);
     const tiny = newState(today);
@@ -418,9 +475,10 @@ test('upgrade a populated legacy database without replacing credentials, content
     await login(alice);
     assert.deepEqual(await download(backups[0].id),oldBackup);
     assert.deepEqual((await download(0)).state,original);
+    const latest = (await get()).revision;
     await agent('revoke',{session_id:session.id});
     await login();
-    assert.equal(await poll(13),null);
-    assert.deepEqual(await change(13,'check_habit',{id:'walk',done:true}),{error:'denied'});
+    assert.equal(await poll(latest),null);
+    assert.deepEqual(await change(latest,'check_habit',{id:'walk',done:true}),{error:'denied'});
   });
 });

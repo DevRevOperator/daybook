@@ -1,4 +1,5 @@
-import { addDays, parseDate, validDate, habitDue, habitPeriod, habitPeriods, habitStreak, isInboxTask, taskOrder } from './model.js';
+import { addDays, parseDate, validDate, habitDue, habitPeriod, habitPeriods, habitStreak, isInboxTask, isWaiting, taskOrder } from './model.js';
+import { waitingLabel } from './waiting.js';
 import { escape, formatDate, icon, weekdayNames } from './ui.js';
 import { readingButton } from './habit-measurements.js';
 
@@ -10,6 +11,7 @@ const button = (action, name, label) => `<button data-action="${action}">${icon(
 export function phoneMenu(cloud = false) {
   return `<div class="phone-menu">
     ${button('search', 'search', 'Find a task')}
+    ${button('waiting', 'waiting', 'Waiting')}
     ${button('phone-lists', 'tasks', 'Groups and lists')}
     ${button('rules', 'repeat', 'Recurring tasks')}
     ${button('habit-manage', 'habits', 'Manage habits')}
@@ -52,16 +54,17 @@ function phoneRow(item, date, today, habit, listName) {
   const checked = habit ? item.completed.includes(date) : item.completed;
   const streak = habit && date === today && habitStreak(item, today);
   const description = streak ? `${streak} day streak` : '';
+  const context = habit ? '' : [waitingLabel(item, today), listName].filter(Boolean).join(' · ');
   return `<div class="phone-row${habit ? '' : ' phone-task'}">
     <button class="phone-check" role="checkbox" data-action="${habit ? 'habit-toggle' : 'toggle'}"
       data-id="${item.id}" data-date="${date}" aria-checked="${checked}" aria-label="${label}" ${habit && date > today ? 'disabled' : ''}>
       <span class="phone-circle">${icon('check')}</span>
       <span class="phone-title"><span class="${item.color ? 'color-' + item.color : ''}">${label}</span>
-      ${listName ? `<small>${escape(listName)}</small>` : ''}</span>
+      ${context ? `<small>${escape(context)}</small>` : ''}</span>
     </button>
     ${habit ? readingButton(item, date, today) : ''}
     <button class="phone-detail" data-action="${habit ? 'habit-edit' : 'task'}" data-id="${item.id}"
-      aria-label="Details for ${label}${streak ? ', ' + description : ''}">
+      aria-label="Details for ${label}${streak ? ', ' + description : ''}${!habit && isWaiting(item) ? ', ' + escape(context) : ''}">
       ${streak ? `<span>${icon('streak')}${streak}</span>` : ''}
       ${item.ruleId ? icon('repeat') : ''}${item.notes ? icon('note') : ''}${icon('right')}
     </button>
@@ -106,7 +109,8 @@ export function phonePage(state, tab, day, today) {
         <button data-action="${date === today ? 'calendar' : 'today'}">${date === today ? 'Today · ' : ''}${formatDate(date, { month: 'long', day: 'numeric' })}${date !== today ? icon('undo') + 'Today' : ''}</button>
       </div>
       <div class="phone-heading"><h1>${title}</h1>
-        ${habits ? `<button data-action="habit-new" data-period-choice="morning"><span>${icon('plus')}New habit</span></button>` : ''}
+        ${habits ? `<button data-action="habit-new" data-period-choice="morning"><span>${icon('plus')}New habit</span></button>`
+          : `<button data-action="waiting" aria-haspopup="dialog"><span>${icon('waiting')}Waiting ${state.tasks.filter(isWaiting).length}</span></button>`}
       </div>
       ${inbox ? '' : phoneWeek(date, today)}${meter}
       <div class="save-status" role="status"></div>

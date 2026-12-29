@@ -82,6 +82,12 @@ dialog.phone-sheet { margin: auto auto var(--keyboard, 0px); width: min(100%, 59
 .phone-destinations [aria-pressed=true] { font-weight: 600; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--paper)); }
 #phone-capture-form .primary { margin-top: 20px; min-height: 48px; width: 100%; font-size: 16px; border-radius: 14px; }
 #phone-capture-form .capture-status:not(:empty) { margin: 10px 0 0; }
+#phone-capture-form .capture-wait { margin-top: 12px; min-height: 44px; font-size: 14px; }
+#phone-capture-form .capture-wait + .capture-status:empty + .primary { margin-top: 8px; }
+.waiting-sheet .waiting-head h2 { display: none; }
+.waiting-sheet .waiting-head { padding: 0; }
+.waiting-sheet .waiting-check { min-width: 44px; justify-content: center; padding: 0; margin-left: -10px; }
+.waiting-sheet .waiting-check svg { width: 22px; height: 22px; padding: 3px; }
 
 @media (max-width: 700px), (pointer: coarse) and (max-width: 960px) and (max-height: 540px) {
   body { -webkit-text-size-adjust: 100%; }
@@ -104,6 +110,14 @@ dialog.phone-sheet { margin: auto auto var(--keyboard, 0px); width: min(100%, 59
   .field input, .field select, .field textarea, dialog input:not([type=checkbox]), dialog select, dialog textarea { font-size: 16px; min-width: 0; min-height: 44px; }
   .task-drawer .task-notes { min-height: 95px; }
   .task-panel-title { margin-bottom: 12px; }
+  .wait-switch { min-height: 44px; margin: 0 0 10px; font-size: 15px; }
+  .wait-days { gap: 5px; margin: 0; }
+  .wait-days button { min-height: 44px; flex: 1 0 auto; padding: 7px; }
+  .task-drawer .is-waiting .task-notes { min-height: 78px; }
+  .task-drawer .task-save { position: sticky; bottom: 0; background: var(--paper); padding-top: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+  .task-drawer .task-save button { padding-inline: 10px; }
+  .task-drawer .task-save .danger { padding-inline: 0; }
+  .task-drawer .panel-title-input { font-size: 18px; }
   .preferences-panel { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); padding-left: env(safe-area-inset-left); }
   .preference-row:has([data-preference="days"], [data-preference="startYesterday"], [data-preference="bulletStyle"]) { display: none; }
   .preferences-panel .segments button { min-height: 38px; }
@@ -128,6 +142,9 @@ dialog.phone-sheet { margin: auto auto var(--keyboard, 0px); width: min(100%, 59
   .phone nav button { flex-direction: row; min-height: 44px; }
 }
 @media (max-width: 350px) {
+  .wait-days { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .task-drawer .task-save { gap: 6px; }
+  .task-drawer .task-save button { font-size: 12px; padding-inline: 8px; }
   .phone h1 { font-size: 29px; }
   .phone .phone-check { gap: 9px; }
   .phone-meta button { font-size: 11px; }

@@ -1,4 +1,4 @@
-import { captureTask, habitDue, habitPeriod, moveHabit, setHabitDone, validDate, validateState } from './model.js';
+import { captureTask, habitDue, habitPeriod, moveHabit, setHabitDone, setWaiting, validDate, validateState } from './model.js';
 
 // A concurrent check-in or task edit should not cancel a drag. If the
 // underlying routine changed, show that version instead of guessing an order.
@@ -59,6 +59,11 @@ export async function savePlannerChange(snapshot, change, write, today) {
       // Create and date the same task in a single revision. A lost response
       // must never duplicate a task or reschedule it after another device did.
       if (!captureTask(next, change, change.date)) return { saved: snapshot, before: null };
+      if (change.waitingOn !== undefined) {
+        const task = next.tasks.at(-1);
+        setWaiting(next, task, change.waitingOn, change.date);
+        task.listId = change.listId || null;
+      }
     } else if (checkIn) {
       if (!applyCheckIn(next, change, today)) return { saved: snapshot, before: null };
     } else if (moving) {

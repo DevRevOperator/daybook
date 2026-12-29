@@ -85,6 +85,74 @@ dialog.capture-dialog { width: min(560px, calc(100vw - 32px)); }
 .capture-bottom { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); padding-top: 18px; gap: 15px; }
 .capture-shortcut, .capture-status { font-size: 12px; color: var(--muted); }
 .capture-status:not(:empty) { margin-bottom: 14px; }
+.capture-wait, .wait-switch, .waiting-head button, .waiting-badge, .waiting-open, .waiting-check {
+  display: flex; align-items: center; gap: 8px; font-size: 13px;
+}
+:is(.capture-wait, .wait-switch, .waiting-list, .waiting-badge) svg, .task-panel-title > svg {
+  height: 17px; width: 17px; flex: none; stroke: currentColor; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7;
+}
+.capture-wait { width: 100%; padding: 11px 0; border-top: 1px solid var(--line); }
+.capture-wait svg:last-child { margin-left: auto; color: var(--muted); }
+.capture-wait:hover, .waiting-open:hover strong, .waiting-badge:hover, .wait-switch:hover { color: var(--wait-ink); }
+body { --wait-ink: color-mix(in srgb, var(--accent) 78%, var(--ink)); --wait-muted: color-mix(in srgb, var(--muted) 70%, var(--ink)); }
+body.dark { --wait-ink: color-mix(in srgb, var(--accent) 40%, var(--ink)); }
+.wait-switch { min-height: 42px; padding: 0; margin: -10px 0 15px; cursor: pointer; }
+.wait-switch .switch { margin: 0 0 0 auto; }
+.is-waiting .wait-switch, .task-panel-title > svg, .waiting-list .due { color: var(--wait-ink); }
+.task-panel-title > svg { height: 22px; width: 22px; }
+.task-panel-title input { min-width: 0; }
+.task-drawer .is-waiting .task-notes { min-height: 104px; }
+.wait-days { display: flex; flex-wrap: wrap; gap: 6px; margin: -5px 0 10px; }
+.wait-days button { font-size: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
+.wait-days button:hover { background: var(--hover); }
+.wait-days button[aria-pressed=true] { border-color: var(--wait-ink); color: var(--wait-ink); background: color-mix(in srgb, var(--accent) 7%, var(--paper)); }
+#wait-hint { margin: 4px 0 17px; color: var(--wait-muted); }
+.task-error { color: color-mix(in srgb,#bd4052 80%,var(--ink)); font-size: 13px; }
+.task-error:empty { display: none; }
+#task-form[aria-busy=true] { opacity: .65; pointer-events: none; }
+.task-zone { container-type: inline-size; }
+.waiting-badge { flex: 0 1 auto; color: var(--wait-muted); font-size: 11px; padding: 3px; border-radius: 4px; gap: 4px; min-width: 20px; max-width: min(30%, 115px); }
+.waiting-badge svg { width: 14px; height: 14px; }
+.waiting-badge span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.waiting-badge.due { color: var(--wait-ink); background: color-mix(in srgb, var(--accent) 9%, var(--paper)); }
+.wait-meta { display: contents; }
+.with-wait .task-title { min-width: 0; }
+/* Keep the planner's ruled rhythm even when a narrow column needs two lines. */
+@container (max-width: 395px) {
+  .task-row.with-wait { height: calc(var(--row) * 2); padding-bottom: var(--row); }
+  .with-wait:not([class*="color-"]) { background: var(--paper); }
+  .shelf .with-wait:not([class*="color-"]) { background: var(--shelf); }
+  .task-zone .with-wait:not([class*="color-"]):hover { background: var(--hover); }
+  body:not(.no-lines) .with-wait::after { content: ''; position: absolute; bottom: 0; right: 0; left: 0; height: 1px; background: var(--line); }
+  .wait-meta { position: absolute; display: flex; align-items: center; inset: calc(var(--row) - 3px) 5px 6px 9px; gap: 6px; }
+  .wait-meta .waiting-badge { max-width: 100%; flex: 0 1 auto; padding-left: 0; }
+  .wait-meta .task-context { flex: none; max-width: 42%; }
+  .with-wait .inline-title { min-width: 0; }
+  .with-wait[class*="color-"] .waiting-badge { background: var(--paper); padding-left: 3px; }
+}
+.waiting-list { max-width: 760px; }
+.waiting-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 0 12px; }
+.waiting-head .secondary { background: var(--paper); }
+.waiting-head .secondary:hover { border-color: var(--wait-ink); }
+.waiting-status:not(:empty) { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; color: var(--wait-muted); }
+.waiting-status button { color: var(--wait-ink); min-height: 44px; min-width: 52px; font-weight: 600; }
+.waiting-empty { font-size: 14px; color: var(--wait-muted); line-height: 1.6; }
+.waiting-section h3 { margin: 14px 0 5px; font-size: 11px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--wait-ink); }
+.waiting-section h3 span { margin-left: 7px; font-weight: 400; color: var(--wait-muted); }
+.waiting-section + .waiting-section { margin-top: 26px; }
+.waiting-item { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+.no-lines .waiting-item { border-color: transparent; }
+.waiting-item:hover { background: var(--hover); }
+.waiting-check { padding: 0 12px 0 1px; }
+.waiting-check svg { color: transparent; width: 18px; height: 18px; padding: 1px; border-radius: 50%; border: 1px solid var(--muted); }
+.waiting-check:hover svg, .waiting-check:focus-visible svg { border-color: var(--wait-ink); color: var(--wait-ink); }
+.waiting-open { flex: 1; min-width: 0; padding: 10px 3px; text-align: left; color: var(--wait-muted); }
+.waiting-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.waiting-copy strong { color: var(--ink); font-size: var(--text); font-weight: 500; }
+.waiting-copy small { display: block; font-size: 12px; margin-top: 3px; }
+.waiting-open time { font-size: 12px; max-width: 36%; text-align: right; }
+.waiting-open svg { height: 13px; width: 13px; }
+.search-result { overflow-wrap: anywhere; }
 .companion-status { margin: 14px 0 0; }
 .task-row:hover .task-more, .task-more:focus-visible, .task-more.has-notes { opacity: 1; }
 .repeat-mark { color: var(--muted); font-size: 14px; flex-shrink: 0; cursor: pointer; padding: 0 2px; }

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { CloudStore } from '../public/cloud-store.js';
-import { newState, dateInTimeZone, habitStreak } from '../public/model.js';
+import { newState, dateInTimeZone, habitStreak, setWaiting, stopWaiting, waitingTasks } from '../public/model.js';
+import { waitingLabel } from '../public/waiting.js';
 import { habitCheckIn, habitReading, savePlannerChange } from '../public/sync.js';
 
 test('cloud database isolates accounts and protects revisioned saves, captures, and backups', async t => {
@@ -202,6 +203,45 @@ test('cloud database isolates accounts and protects revisioned saves, captures, 
       assert.equal(rolled.state.tasks[0].listId,'projects');
       assert.equal(rolled.state.tasks.filter(task => task.id==='r1@2026-11-28').length,1);
       assert.deepEqual(await browser.load(null,rolled.revision),{unchanged:true,revision:rolled.revision});
+    });
+    await t.test('a single waiting occurrence becomes due at planner midnight on both devices and survives recovery', async () => {
+      await login(alice);
+      let time = '2026-11-28T18:29:59Z';
+      const device = timeZone => new CloudStore(client,{owner:alice,now:() => new Date(time),timeZone});
+      const desktop = device('America/Los_Angeles'), phone = device('Asia/Tokyo');
+      const start = await desktop.load();
+      const id = 'r1@2026-11-28';
+      const update = async (snapshot, importing = false) => {
+        const saved = await desktop.handle('/api/state',{method:'PUT',body:JSON.stringify({...snapshot, importing})});
+        assert.equal(saved.status,200);
+        return saved.body;
+      };
+      const item = start.state.tasks.find(task => task.id === id);
+      item.notes = 'Only this review';
+      setWaiting(start.state,item,'Review team','2026-11-29');
+      const saved = await update(start);
+      const before = await phone.load();
+      assert.deepEqual(waitingTasks(before.state),[item]);
+      assert.equal(waitingLabel(item,before.state.lastRollover),'Waiting on Review team');
+      time = '2026-11-28T18:30:00Z';
+      const [a,b] = await Promise.all([desktop.load(null,saved.revision),phone.load(null,before.revision)]);
+      assert.equal(a.state.lastRollover,'2026-11-29');
+      assert.equal(a.revision,saved.revision+1);
+      assert.deepEqual(a.state,b.state);
+      const [due] = waitingTasks(a.state);
+      assert.equal(waitingLabel(due,a.state.lastRollover),'Follow up with Review team');
+      assert.equal(a.state.tasks.filter(t => t.id===id).length,1);
+      assert.equal(a.state.tasks.filter(t => t.ruleId==='r1' && t.date===due.date && !t.skipped).length,1);
+      stopWaiting(due,a.state.lastRollover);
+      const cleared = await update(a,true);
+      assert.deepEqual(waitingTasks((await phone.load()).state),[]);
+      const point = (await rpc('daybook_list_backups')).find(b=>b.reason==='before-import');
+      const backup = await rpc('daybook_get_backup',{backup_id:point.id});
+      assert.deepEqual(waitingTasks(backup.state),[item]);
+      await update({revision:cleared.revision,state:backup.state},true);
+      assert.deepEqual(waitingTasks((await phone.load()).state),[item]);
+      await login(bob);
+      await assert.rejects(rpc('daybook_get_backup',{backup_id:point.id}),/Backup not found/);
     });
   } finally { await db.close(); }
 });

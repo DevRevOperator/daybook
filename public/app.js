@@ -6,8 +6,9 @@ import { readingForm, setupMeasurement, setupReading } from './habit-measurement
 import {
   dateKey, dateInTimeZone, addDays, parseDate, validDate, validateState, reorderItem, moveList,
   moveTask, isInboxTask, taskOrder, tasksInList, unlinkLists, changeHabitSchedule, moveHabit, habitPeriod, habitPeriods,
-  configureMeasurement, measurementSettings
+  configureMeasurement, measurementSettings, hasFollowUp, isWaiting, waitingTasks, setWaiting, stopWaiting
 } from './model.js';
+import { waitingList, waitingBadge, waitingLabel, waitingOption, waitingFields, waitingShortcuts, setupWaiting, followUpDay } from './waiting.js';
 import { habitCheckIn, habitReading, savePlannerChange } from './sync.js';
 import { preferencesMarkup, syncPreferences, mascotSVG } from './preferences.js';
 
@@ -120,13 +121,23 @@ function celebrate(anchor) {
 }
 
 async function toggleTask(id, anchor) {
-  let completed;
+  let completed, followUp;
   const saved = await commit(next => {
     const task = next.tasks.find(task => task.id === id);
+    followUp = isWaiting(task);
     completed = !task.completed;
     task.completed = completed;
     task.completedAt = completed ? new Date().toISOString() : null;
   });
+  // Completing early removes the row from Waiting. Keep Undo within reach
+  // even when a phone's modal sheet makes the ordinary toast inaccessible.
+  if (followUp) {
+    const status = dialog.open && dialog.querySelector('.waiting-status');
+    if (status) {
+      status.textContent = saved ? 'Follow-up completed' : toastElement.textContent;
+      if (saved) status.insertAdjacentHTML('beforeend', '<button data-action="undo">Undo</button>');
+    } else if (saved) toast('Follow-up completed', true);
+  }
   if (saved && completed) celebrate(anchor);
 }
 
@@ -171,7 +182,7 @@ function commit(change, message, options = {}) {
         redoStack.length = 0;
       }
       render();
-      if (message && before) toast(message, options.history !== false);
+      if (message && before) toast(message, options.history !== false, options.view);
       return true;
     } catch (error) {
       saveError = true;
@@ -213,24 +224,26 @@ async function history(direction) {
   }
 }
 
-function taskRow(task, location) {
+function taskRow(task, location, today) {
   const linkedList = location.startsWith('date:') && state.lists.find(list => list.id === task.listId);
   const scheduled = location.startsWith('list:') && task.date;
   const badge = linkedList ? `<button class="task-context" data-action="show-list" data-id="${linkedList.id}" title="In ${escape(linkedList.name)}" aria-label="Show list ${escape(linkedList.name)}">${escape(linkedList.name)}</button>` : scheduled ? `<button class="task-context" data-action="show-day" data-date="${task.date}" title="Scheduled for ${formatDate(task.date)}" aria-label="Show scheduled day ${formatDate(task.date)}">${formatDate(task.date, { day: 'numeric', month: 'short' })}</button>` : '';
 
-  return `<div class="task-row ${task.completed ? 'done' : ''} ${task.color ? `color-${task.color}` : ''}" draggable="true" data-task="${task.id}">
+  const followUp = waitingBadge(task, today);
+  return `<div class="task-row ${followUp ? 'with-wait' : ''} ${task.completed ? 'done' : ''} ${task.color ? `color-${task.color}` : ''}" draggable="true" data-task="${task.id}">
     <button class="task-check" role="checkbox" aria-checked="${task.completed}" aria-label="${task.completed ? 'Reopen' : 'Complete'} ${escape(task.title)}" data-action="toggle" data-id="${task.id}"></button>
     <button class="task-title" draggable="true" data-action="edit-title" data-id="${task.id}" title="${escape(task.title)}">${escape(task.title)}</button>
-    ${badge}
+    ${followUp ? `<span class="wait-meta">${followUp}${badge}</span>` : badge}
     ${task.ruleId ? `<button class="repeat-mark" aria-label="Edit recurring schedule" title="Recurring task" data-action="edit-rule" data-id="${task.ruleId}">↻</button>` : ''}
     <button class="icon task-more ${task.notes ? 'has-notes' : ''}" aria-label="Details for ${escape(task.title)}" title="Open task details" data-action="task" data-id="${task.id}">${icon('note')}</button>
   </div>`;
 }
 
 function taskZone(location, tasks) {
+  const today = todayKey();
   const visible = tasks.filter(task => !task.skipped && (state.settings.showCompleted || !task.completed)).sort((a, b) => taskOrder(a, location) - taskOrder(b, location));
   const label = location === 'inbox' ? 'Inbox' : location.startsWith('date:') ? formatDate(location.slice(5)) : state.lists.find(list => list.id === location.slice(5))?.name;
-  return `<div class="task-zone" data-location="${location}">${visible.map(task => taskRow(task, location)).join('')}
+  return `<div class="task-zone" data-location="${location}">${visible.map(task => taskRow(task, location, today)).join('')}
     <form class="new-task" data-location="${location}"><input name="title" data-entry="${location}" aria-label="Add task to ${escape(label)}" placeholder="Type a to-do…" maxlength="1000" autocomplete="off"></form>
   </div>`;
 }
@@ -255,7 +268,7 @@ function render() {
   syncPreferences(preferences, s);
   const habits = inHabits();
   document.title = `${state.name} · ${habits ? 'Habits' : 'Daily planner'}`;
-  activeGroup = activeGroup === 'inbox' || state.groups.some(group => group.id === activeGroup) ? activeGroup : state.groups[0].id;
+  activeGroup = ['inbox', ':waiting'].includes(activeGroup) || state.groups.some(group => group.id === activeGroup) ? activeGroup : state.groups[0].id;
   const lists = state.lists.filter(list => list.groupId === activeGroup);
   const today = todayKey();
   if (phone.matches) {
@@ -303,10 +316,14 @@ function render() {
   if (dialog.open && dialog.querySelector('.habit-manager')) {
     dialog.querySelector('.dialog-body').innerHTML = habitManager(state.habits || []);
   }
+  if (dialog.open && dialog.querySelector('.waiting-list')) {
+    dialog.querySelector('.dialog-body').innerHTML = waitingList(state, today);
+  }
   updateStatus();
 }
 
 function taskPage(s, lists, today) {
+  const waiting = waitingTasks(state);
   return `<main>
       <section class="planner" aria-label="Daily planner">
         <div class="days-grid" style="--days:${s.days}">${Array.from({ length: s.days }, (_, index) => {
@@ -317,12 +334,14 @@ function taskPage(s, lists, today) {
           </section>`;
         }).join('')}</div>
       </section>
-      <nav class="groups-bar" aria-label="List groups"><button class="group-tab inbox-tab ${activeGroup === 'inbox' ? 'active' : ''}" data-action="inbox" data-inbox-drop aria-current="${activeGroup === 'inbox'}">${icon('inbox')}Inbox<span class="group-count">${state.tasks.filter(task => isInboxTask(task) && !task.completed).length}</span></button>${state.groups.map(group => `<button class="group-tab ${activeGroup === group.id ? 'active' : ''}" draggable="true" data-group="${group.id}" data-action="group" data-id="${group.id}" title="Drag to reorder; drop a list here to move it" aria-current="${activeGroup === group.id}"><span class="drag-grip" aria-hidden="true">${icon('grip')}</span>${escape(group.name)}<span class="group-count">${state.lists.filter(list => list.groupId === group.id).length}</span></button>`).join('')}
+      <nav class="groups-bar" aria-label="List groups"><button class="group-tab inbox-tab ${activeGroup === 'inbox' ? 'active' : ''}" data-action="inbox" data-inbox-drop aria-current="${activeGroup === 'inbox'}">${icon('inbox')}Inbox<span class="group-count">${state.tasks.filter(task => isInboxTask(task) && !task.completed).length}</span></button>
+        <button class="group-tab inbox-tab ${activeGroup === ':waiting' ? 'active' : ''}" data-action="waiting" data-waiting-drop aria-current="${activeGroup === ':waiting'}" title="Review follow-ups or drop a task here">${icon('waiting')}Waiting<span class="group-count">${waiting.length}</span></button>
+        ${state.groups.map(group => `<button class="group-tab ${activeGroup === group.id ? 'active' : ''}" draggable="true" data-group="${group.id}" data-action="group" data-id="${group.id}" title="Drag to reorder; drop a list here to move it" aria-current="${activeGroup === group.id}"><span class="drag-grip" aria-hidden="true">${icon('grip')}</span>${escape(group.name)}<span class="group-count">${state.lists.filter(list => list.groupId === group.id).length}</span></button>`).join('')}
         ${iconButton('plus', 'Add group', 'add-group')}
-        <span class="group-settings">${activeGroup === 'inbox' ? '' : iconButton('more', 'Manage this group', 'manage-group', `data-id="${activeGroup}"`)}</span>
+        <span class="group-settings">${['inbox', ':waiting'].includes(activeGroup) ? '' : iconButton('more', 'Manage this group', 'manage-group', `data-id="${activeGroup}"`)}</span>
       </nav>
       <section class="shelf" aria-label="Task lists">
-        ${activeGroup === 'inbox' ? `<section class="inbox-column"><div class="inbox-heading"><div><h2>Inbox</h2><p>Capture now. Give it a day or a list when you’re ready.</p></div><button class="secondary" data-action="capture">Quick capture <kbd>Q</kbd></button></div>${taskZone('inbox', state.tasks.filter(isInboxTask))}</section>` : `
+        ${activeGroup === ':waiting' ? waitingList(state, today, waiting) : activeGroup === 'inbox' ? `<section class="inbox-column"><div class="inbox-heading"><div><h2>Inbox</h2><p>Capture now. Give it a day or a list when you’re ready.</p></div><button class="secondary" data-action="capture">Quick capture <kbd>Q</kbd></button></div>${taskZone('inbox', state.tasks.filter(isInboxTask))}</section>` : `
         <div class="lists-grid ${lists.length === 0 ? 'empty-group' : ''}" style="--list-count:${lists.length}">${lists.map(list => `<section class="list-column" data-list="${list.id}">
           <div class="list-heading" draggable="true" data-list-drag="${list.id}" title="Drag to reorder or move to another group"><span class="drag-grip" aria-hidden="true">${icon('grip')}</span><h2>${escape(list.name)}</h2>${iconButton('more', `Manage ${list.name}`, 'manage-list', `data-id="${list.id}"`)}</div>
           ${taskZone(`list:${list.id}`, tasksInList(state, list.id))}
@@ -490,6 +509,13 @@ function newTask(title, location) {
   return { id: uid(), title, notes: '', date: location.startsWith('date:') ? location.slice(5) : null, listId: location.startsWith('list:') ? location.slice(5) : null, completed: false, completedAt: null, color: '', order: Date.now(), ruleId: null, occurrenceDate: null, createdAt: new Date().toISOString() };
 }
 
+function offerFollowUp(form, draft) {
+  form.querySelector('.capture-status').insertAdjacentHTML('beforebegin', waitingOption());
+  form.querySelector('.capture-wait').onclick = () => {
+    if (!form.elements.title.readOnly) taskDialog(null, { draft: draft() });
+  };
+}
+
 function captureDialog() {
   if (dialog.open) return;
   let draft;
@@ -501,6 +527,7 @@ function captureDialog() {
   const form = dialog.querySelector('form');
   const input = form.elements.title;
   const status = form.querySelector('.capture-status');
+  offerFollowUp(form, () => ({ id: draft.id, title: input.value }));
   const remember = () => { draft.title = input.value; try { localStorage.setItem(captureDraftKey(), JSON.stringify(draft)); } catch {} };
   input.addEventListener('input', remember);
   input.focus();
@@ -513,7 +540,7 @@ function captureDialog() {
     if (!input.value.trim()) return;
     remember();
     const captured = { ...draft };
-    const submit = form.querySelector('button');
+    const submit = form.querySelector('.primary');
     submit.disabled = true;
     input.readOnly = true;
     status.textContent = 'Saving…';
@@ -563,6 +590,7 @@ function phoneCapture(draft) {
   const status = form.querySelector('.capture-status');
   const buttons = [...form.querySelectorAll('[data-choice]')];
   const key = captureDraftKey();
+  offerFollowUp(form, () => ({ id: draft.id, title: input.value, date: choices[index][0] }));
   const update = () => {
     buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
     submit.disabled = !input.value.trim();
@@ -658,51 +686,102 @@ function locationOptions(selected) {
   return `<option value="" ${!selected ? 'selected' : ''}>No list</option>${state.groups.map(group => `<optgroup label="${escape(group.name)}">${state.lists.filter(list => list.groupId === group.id).map(list => `<option value="${list.id}" ${selected === list.id ? 'selected' : ''}>${escape(list.name)}</option>`).join('')}</optgroup>`).join('')}`;
 }
 
-function taskDialog(id) {
-  const task = state.tasks.find(task => task.id === id);
+function showWaiting() {
+  if (phone.matches) {
+    openDialog('Waiting', waitingList(state, todayKey()), true);
+    dialog.classList.add('waiting-sheet');
+  } else {
+    if (inHabits()) window.history.replaceState(window.history.state, '', '#tasks');
+    activeGroup = ':waiting';
+    render();
+    app.querySelector('.waiting-head')?.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function taskDialog(id, { draft, startWaiting = false } = {}) {
+  const creating = !id;
+  const today = todayKey();
+  const task = creating ? { ...newTask(draft?.title || '', 'inbox'), id: draft?.id || 'capture-' + uid(), date: draft?.date || null }
+    : state.tasks.find(task => task.id === id);
   if (!task) return;
-  openDialog('Task details', `<form id="task-form">
-    <div class="task-panel-title"><button type="button" class="panel-complete ${task.completed ? 'is-complete' : ''}" id="task-complete" aria-label="${task.completed ? 'Reopen task' : 'Complete task'}" title="${task.completed ? 'Reopen task' : 'Complete task'}">${icon('check')}</button><input class="panel-title-input" aria-label="To-do" name="title" required maxlength="1000" value="${escape(task.title)}"></div>
+  openDialog(creating ? 'New follow-up' : 'Task details', `<form id="task-form">
+    <div class="task-panel-title">${creating ? icon('waiting') : `<button type="button" class="panel-complete ${task.completed ? 'is-complete' : ''}" id="task-complete" aria-label="${task.completed ? 'Reopen task' : 'Complete task'}" title="${task.completed ? 'Reopen task' : 'Complete task'}">${icon('check')}</button>`}<input class="panel-title-input" aria-label="To-do" name="title" required maxlength="1000" placeholder="What are you waiting for?" value="${escape(task.title)}"></div>
+    ${waitingFields(task, creating)}
     <div class="field-row"><label class="field"><span>List · optional</span><select name="location">${locationOptions(task.listId)}</select></label><label class="field" id="task-date-field"><span>Scheduled day · optional</span><input type="date" name="date" min="2000-01-01" max="2100-12-31" value="${task.date || ''}"></label></div>
+    ${waitingShortcuts(today)}
+    <p class="hint" id="wait-hint" aria-live="polite"></p>
     <p class="hint linked-explanation">Scheduled tasks stay in their list. With no list or day, this task lives in Inbox.</p>
     <label class="field"><span>Notes</span><textarea class="task-notes" name="notes" placeholder="Add a note, a link, or the next step…" maxlength="50000">${escape(task.notes)}</textarea></label>
-    <label class="field"><span>Highlight</span><select name="color">${[['', 'None'], ['yellow', 'Yellow'], ['pink', 'Pink'], ['blue', 'Blue'], ['green', 'Green']].map(([value, label]) => `<option value="${value}" ${task.color === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-    <div class="actions" style="justify-content:flex-start;margin-top:0"><button type="button" class="secondary" id="move-tomorrow">Tomorrow</button><button type="button" class="secondary" id="clear-task-date">Clear day</button><button type="button" class="secondary" id="task-repeat">${task.ruleId ? 'Edit repeat' : 'Make recurring'}</button></div>
+    ${creating ? '' : `<label class="field"><span>Highlight</span><select name="color">${[['', 'None'], ['yellow', 'Yellow'], ['pink', 'Pink'], ['blue', 'Blue'], ['green', 'Green']].map(([value, label]) => `<option value="${value}" ${task.color === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+    <div class="actions task-scheduling" style="justify-content:flex-start;margin-top:0"><button type="button" class="secondary" id="move-tomorrow">Tomorrow</button><button type="button" class="secondary" id="clear-task-date">Clear day</button><button type="button" class="secondary" id="task-repeat">${task.ruleId ? 'Edit repeat' : 'Make recurring'}</button></div>`}
     ${task.rolledFrom ? `<p class="hint">Carried forward from ${formatDate(task.rolledFrom)}.</p>` : ''}
-    <div class="actions"><button type="button" class="danger" id="delete-task">Delete ${task.ruleId ? 'this occurrence' : 'task'}</button><button type="button" class="secondary" data-action="close">Cancel</button><button class="primary">Save task</button></div>
+    <p class="task-error" role="alert"></p>
+    <div class="actions task-save">${creating ? '' : `<button type="button" class="danger" id="delete-task">Delete ${task.ruleId ? 'this occurrence' : 'task'}</button>`}<button type="button" class="secondary" data-action="close">Cancel</button><button type="submit" class="primary">Save task</button></div>
   </form>`, true);
   dialog.classList.add('task-drawer');
   const form = dialog.querySelector('form');
   const fields = form.elements;
-  const saveDetails = async (complete = false) => {
-    if (!form.reportValidity()) return false;
+  const waiting = setupWaiting(form, task, today, { creating, startWaiting });
+  const error = form.querySelector('.task-error');
+  if (creating || startWaiting) (fields.title.value.trim() ? fields.waitingOn : fields.title).focus();
+  fields.title.oninput = () => fields.title.setCustomValidity(fields.title.value && !fields.title.value.trim() ? 'Enter a task title.' : '');
+  const saveDetails = async (complete = false, silent = false) => {
+    if (form.ariaBusy === 'true' || !form.reportValidity()) return false;
     const values = new FormData(form);
-    const location = values.get('location');
-    return commit(next => {
+    const listId = values.get('location') || null;
+    const title = values.get('title').trim();
+    const date = values.get('date') || null;
+    const notes = values.get('notes');
+    const waitingOn = waiting() ? values.get('waitingOn').trim() : null;
+    const activeFollowUp = waitingOn && !(task.completed && hasFollowUp(task));
+    const message = activeFollowUp ? `Follow-up · ${followUpDay(date, today)}` : 'Task saved';
+    form.ariaBusy = 'true';
+    error.textContent = '';
+    const saved = await commit(creating ? { type: 'capture', id: task.id, title, date, listId, notes, waitingOn } : next => {
       const item = next.tasks.find(item => item.id === id);
-      Object.assign(item, { title: values.get('title').trim(), notes: values.get('notes'), color: values.get('color'), date: values.get('date') || null, listId: location || null });
-      if (complete) { item.completed = !item.completed; item.completedAt = item.completed ? new Date().toISOString() : null; }
-    }, complete ? undefined : 'Task saved');
+      const edited = ['title','notes','color','completed','date','listId','ruleId','waitingOn','skipped'];
+      if (!item || edited.some(key => item[key] !== task[key])) throw new Error('This task changed elsewhere. Reopen it to review the latest version.');
+      Object.assign(item, { title, notes, color: values.get('color'), listId });
+      if (waitingOn) setWaiting(next, item, waitingOn, date);
+      else stopWaiting(item, date);
+      if (complete) { item.completed = !task.completed; item.completedAt = item.completed ? new Date().toISOString() : null; }
+    }, complete || silent ? undefined : message, {
+      view: activeFollowUp && (phone.matches || activeGroup !== ':waiting' || inHabits()) ? showWaiting : null
+    });
+    form.ariaBusy = 'false';
+    if (!saved) error.textContent = toastElement.textContent;
+    if (saved && creating) {
+      if (draft) {
+        try { if (JSON.parse(localStorage.getItem(captureDraftKey()))?.id === draft.id) localStorage.removeItem(captureDraftKey()); } catch {}
+      }
+      // Another tab may already have submitted this capture draft or moved it.
+      const current = state.tasks.find(item => item.id === task.id);
+      if (current && (current.waitingOn !== waitingOn || current.date !== date || current.listId !== listId || current.completed)) {
+        toast('This draft was already saved. Review the task.', false, () => taskDialog(task.id));
+      }
+    }
+    return saved;
   };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (await saveDetails() && form.isConnected) dialog.close();
+  };
+  if (creating) return;
   dialog.querySelector('#task-complete').onclick = async event => {
     const anchor = event.currentTarget.getBoundingClientRect();
-    if (await saveDetails(true)) {
+    if (await saveDetails(true) && form.isConnected) {
       const completed = state.tasks.find(item => item.id === id).completed;
       dialog.close();
+      if (completed && waiting()) toast('Follow-up completed', true);
       if (completed) celebrate(anchor);
     }
   };
   dialog.querySelector('#move-tomorrow').onclick = () => { fields.date.value = addDays(todayKey(), 1); };
   dialog.querySelector('#clear-task-date').onclick = () => { fields.date.value = ''; };
   dialog.querySelector('#task-repeat').onclick = async () => {
-    const draft = { ...task, title: fields.title.value.trim(), notes: fields.notes.value, color: fields.color.value, date: fields.date.value || null, listId: fields.location.value || null };
-    if (await commit(next => Object.assign(next.tasks.find(item => item.id === id), draft))) ruleDialog(task.ruleId, draft);
+    if (!waiting() && await saveDetails(false, true) && form.isConnected) ruleDialog(task.ruleId, state.tasks.find(item => item.id === id));
   };
   dialog.querySelector('#delete-task').onclick = async () => { if (await commit(next => removeTask(next, id), 'Task deleted')) dialog.close(); };
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (await saveDetails()) dialog.close();
-  };
 }
 
 function ruleLabel(rule) {
@@ -848,13 +927,18 @@ preferences.addEventListener('change', event => {
 });
 
 function searchDialog() {
-  openDialog('Find a task', '<input class="search-box" id="search-input" type="search" placeholder="Search tasks and notes…" aria-label="Search tasks and notes" autofocus><div class="search-results"></div>');
+  openDialog('Find a task', '<input class="search-box" id="search-input" type="search" placeholder="Search tasks, people and notes…" aria-label="Search tasks, people and notes" autofocus><div class="search-results"></div>');
   const input = dialog.querySelector('input');
   const results = dialog.querySelector('.search-results');
   input.oninput = () => {
     const query = input.value.trim().toLocaleLowerCase();
-    const found = state.tasks.filter(task => !task.skipped && `${task.title} ${task.notes}`.toLocaleLowerCase().includes(query));
-    results.innerHTML = query ? (found.length ? found.slice(0, 100).map(task => `<button class="search-result" data-action="search-result" data-id="${task.id}"><strong>${escape(task.title)}</strong><small>${task.completed ? 'Completed · ' : ''}${escape(task.date ? formatDate(task.date) : state.lists.find(list => list.id === task.listId)?.name || 'Inbox')}</small></button>`).join('') : '<p class="empty">No tasks found.</p>') : '<p class="hint">Search includes completed tasks and notes.</p>';
+    const today = todayKey();
+    const found = state.tasks.filter(task => !task.skipped && `${task.title} ${task.notes} ${task.waitingOn || ''}`.toLocaleLowerCase().includes(query));
+    results.innerHTML = query ? (found.length ? found.slice(0, 100).map(task => {
+      const context = [task.completed && 'Completed', waitingLabel(task, today) || task.waitingOn,
+        task.date ? formatDate(task.date) : state.lists.find(list => list.id === task.listId)?.name || 'Inbox'].filter(Boolean).join(' · ');
+      return `<button class="search-result" data-action="search-result" data-id="${task.id}"><strong>${escape(task.title)}</strong><small>${escape(context)}</small></button>`;
+    }).join('') : '<p class="empty">No tasks found.</p>') : '<p class="hint">Search includes people, completed tasks and notes.</p>';
   };
   input.oninput();
 }
@@ -908,6 +992,7 @@ function helpDialog() {
   }
   openDialog('A little help', `<p class="hint">Type in any ruled row and press Enter. Click a task to edit its title. Use its checkbox to complete it, or its note icon to open the details panel.</p><p class="hint">Drag a list task onto a day to schedule it while keeping its list. Drag a dated task into a list to file it while keeping its day. Use Clear day in task details to unschedule it. Inbox holds tasks with no list or date. A line shows where each item will land. Drag list headings and group tabs to reorder them. Drop a list on a group tab to move it. Drop a task on a group to choose one of its lists.</p>
     ${[['Quick capture here', 'Q'], ['Quick capture anywhere (Mac companion)', '⌃ ⌥ Space'], ['Find a task', '⌘ K'], ['Add to the first day', 'N'], ['Go to today', 'T'], ['Previous / next day', '← / →'], ['Change day view', '1 / 3 / 5 / 7'], ['Undo', '⌘ Z'], ['Redo', '⌘ ⇧ Z'], ['Close dialog / cancel edit', 'Esc']].map(([label, key]) => `<div class="shortcut"><span>${label}</span><kbd>${key}</kbd></div>`).join('')}
+    <p class="hint">Use Waiting → New follow-up or choose Waiting on someone in task details. The follow-up day replaces the scheduled day. Drag to another day to reschedule or switch waiting off to bring the task back to Today. Daybook never contacts anyone.</p>
     <p class="hint">“every day”, “every weekday”, “every week”, “every month”, and “every year” at the end of a task create a recurring schedule. Fine-tune it from Recurring tasks.</p>
     <p class="hint">${isCloud ? 'Daybook saves online. Keep this page open until Saving changes to Saved to cloud. Use Backups & data to export a recovery copy.' : 'Daybook runs locally. Keep its server running while you use it. Reopen with Start Daybook.command.'}</p>`, true);
 }
@@ -1007,7 +1092,7 @@ document.addEventListener('click', async event => {
         .sort((a, b) => taskOrder(a, 'list:' + id) - taskOrder(b, 'list:' + id));
       openDialog(list.name, `<div class="phone-menu"><button data-action="phone-lists">${icon('left')}All lists</button></div>
         ${rows.map(task => `<button class="search-result" data-action="task" data-id="${task.id}"><strong>${escape(task.title)}</strong>
-          <small>${task.completed ? 'Completed' : task.date ? formatDate(task.date) : 'Unscheduled'}</small></button>`).join('') || '<p class="empty">No tasks here.</p>'}`, true);
+          <small>${isWaiting(task) ? escape(waitingLabel(task, todayKey())) + ' · ' : ''}${task.completed ? 'Completed' : task.date ? formatDate(task.date) : 'Unscheduled'}</small></button>`).join('') || '<p class="empty">No tasks here.</p>'}`, true);
       break;
     }
     case 'navigate': {
@@ -1056,6 +1141,8 @@ document.addEventListener('click', async event => {
     case 'edit-title': editTitle(id, button.closest('[data-task]')); break;
     case 'capture': captureDialog(); break;
     case 'inbox': activeGroup = 'inbox'; render(); break;
+    case 'waiting': showWaiting(); break;
+    case 'new-follow-up': taskDialog(null); break;
     case 'show-list': activeGroup = state.lists.find(list => list.id === id)?.groupId; render(); app.querySelector(`[data-list="${id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); break;
     case 'show-day': navigate(button.dataset.date); break;
     case 'task': taskDialog(id); break;
@@ -1165,6 +1252,8 @@ function endDrag() {
 }
 
 function dropTarget(event) {
+  const waiting = event.target.closest('[data-waiting-drop]');
+  if (waiting) return dragging.type === 'task' ? { type: 'waiting', element: waiting } : null;
   const inbox = event.target.closest('[data-inbox-drop]');
   if (inbox) return dragging.type === 'task' ? { type: 'inbox', element: inbox, location: 'inbox' } : null;
   const group = event.target.closest('[data-group]');
@@ -1186,7 +1275,7 @@ function dropTarget(event) {
       return { type: 'list', element: column, id: column.dataset.list, after: event.clientX > rect.left + rect.width / 2 };
     }
     const shelf = event.target.closest('.shelf');
-    if (shelf) return { type: 'list-end', element: shelf };
+    if (shelf && activeGroup !== ':waiting' && activeGroup !== 'inbox') return { type: 'list-end', element: shelf };
   }
   return null;
 }
@@ -1246,7 +1335,11 @@ app.addEventListener('drop', async event => {
   if (!target || target.id === id) return;
   if (type === 'task') {
     if (target.type === 'group') taskGroupDestination(id, target.id);
-    else await commit(next => moveTask(next, id, target.location, target.id, target.after));
+    else if (target.type === 'waiting') taskDialog(id, { startWaiting: true });
+    else {
+      const cleared = target.location === 'inbox' && state.tasks.some(task => task.id === id && isWaiting(task));
+      await commit(next => moveTask(next, id, target.location, target.id, target.after), cleared ? 'Moved to Inbox · follow-up removed' : undefined);
+    }
   } else if (type === 'group') {
     await commit(next => reorderItem(next.groups, id, target.id, target.after));
   } else if (target.type === 'group') {
@@ -1296,7 +1389,7 @@ document.addEventListener('keydown', event => {
 dialog.addEventListener('click', event => { if (event.target === dialog) { const rect = dialog.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close(); } });
 function refreshVisiblePlanner() {
   if (!state || document.hidden) return;
-  if (dialog.open ? updateHabitHistory || dialog.querySelector('.habit-manager') : !document.activeElement.matches('input,textarea,select')) refresh();
+  if (dialog.open ? updateHabitHistory || dialog.querySelector('.habit-manager, .waiting-list') : !document.activeElement.matches('input,textarea,select')) refresh();
 }
 window.addEventListener('focus', refreshVisiblePlanner);
 window.addEventListener('online', refreshVisiblePlanner);

@@ -72,6 +72,17 @@ test('API persists across restarts, rejects stale writes, and protects imports',
     legacy.state.schemaVersion = 1;
     assert.equal((await put({...legacy,importing:true})).status,200);
     assert.equal((await get()).state.schemaVersion,2);
+    const followUp = await get();
+    Object.assign(followUp.state.tasks[0], { waitingOn: 'Test team', date: '2099-11-09', listId:'projects' });
+    assert.equal((await put(followUp)).status,200);
+    await stop();
+    await start();
+    const loaded = await get();
+    assert.deepEqual(loaded.state.tasks,followUp.state.tasks);
+    assert.deepEqual((await (await fetch(base + '/api/export')).json()).state.tasks,loaded.state.tasks);
+    loaded.state.tasks[0].waitingOn = '   ';
+    assert.equal((await put(loaded)).status,400);
+    assert.deepEqual((await get()).state.tasks,followUp.state.tasks);
   } finally {
     if (child && child.exitCode === null) await stop();
     await rm(directory, { recursive: true, force: true });

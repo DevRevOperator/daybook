@@ -18,6 +18,8 @@ Open [Daybook](https://devrevoperator.github.io/daybook/) in Safari. Choose **Sh
 
 On a phone, Daybook opens to **Habits**. Tap a row to check it off or the arrow for details. Swipe the checklist to change days, swipe the date strip to change weeks, or tap the date to jump. **Add a task** stays available on Habits, Today and Inbox. Choose Inbox, Today or Tomorrow and save. Tap the planner name for lists, search, recurring tasks and preferences.
 
+To follow up with someone, tap **Add a task → Waiting on someone**. Tap **Waiting** on Today or Inbox to see what’s due and what’s coming up.
+
 The phone and desktop share the same online planner and time zone. A connection is required. Wait for saving to finish before closing. The service worker provides an offline notice and does not cache planner records or login responses.
 
 ## Run
@@ -53,6 +55,14 @@ Open <http://127.0.0.1:4399>. Keep the terminal running while using the app. Con
 - Inbox for quick captures and unfiled, unscheduled tasks. Click the plus button or press **Q** while using the planner. Capture drafts survive closing the dialog and failed saves.
 - **Control + Option + Space** opens a native capture panel from any Mac app while **Daybook Capture.app** is running. Return saves to Inbox and returns you to your work. Escape keeps the draft for later. The companion lives in the menu bar and can restart the local server when capturing if needed.
 - Tasks retain their list when scheduled or rescheduled. List and date badges open the other view. Notes, title, and completion are shared. List and daily ordering are independent. Clear the date in task details to unschedule; clear both date and list to return to Inbox.
+
+## Waiting on someone
+
+On desktop, choose **Waiting** beside Inbox and select **New follow-up**. Enter the task, a person or team, and a date. You can also drag an existing task onto **Waiting**, use **Quick capture → Waiting on someone**, or turn on **Waiting on someone** in task details.
+
+The follow-up date replaces the scheduled day. The same task keeps its notes and list, appears on the chosen day, and follows your rollover preference. For recurring tasks, only the selected occurrence becomes a separate follow-up. Search by name to find it again.
+
+If the reply arrives early, check the task off or switch off waiting to bring it back to Today. If you still need a reply, change the follow-up date. Daybook never contacts the person. The person field and notes stay out of paired-agent feeds. Task titles and dates follow the existing sharing settings.
 
 ## Mac quick capture
 

@@ -82,6 +82,50 @@ export function upgradeState(state) {
 export const isInboxTask = task => !task.date && !task.listId && !task.skipped;
 export const taskOrder = (task, location) => task[location.startsWith('date:') ? 'dayOrder' : 'listOrder'] ?? task.order;
 
+// The scheduled day is the follow-up day. Keeping one date lets drag, rollover
+// and authorized agent reschedules move the same task, even on older clients.
+export const hasFollowUp = task => Boolean(task.waitingOn && task.date);
+export const isWaiting = task => hasFollowUp(task) && !task.completed && !task.skipped;
+export const waitingTasks = state => state.tasks.filter(isWaiting)
+  .sort((a, b) => a.date.localeCompare(b.date) || taskOrder(a, 'date:') - taskOrder(b, 'date:'));
+
+export const maxPersonLength = 100;
+const validPerson = name => typeof name === 'string' && name.length <= maxPersonLength &&
+  name.trim() === name && name.length > 0 && !/[\x00-\x1f\x7f]/.test(name);
+
+export function setWaiting(state, task, person, date) {
+  const name = typeof person === 'string' && person.trim();
+  if (!validPerson(name)) throw new Error('Enter a person or team name of up to 100 characters.');
+  if (!validDate(date)) throw new Error('Choose a follow-up date.');
+  // A delayed occurrence must survive schedule edits and the next rollover,
+  // which would otherwise collapse it into a newer unfinished occurrence.
+  if (task.ruleId) {
+    const rule = state.rules.find(item => item.id === task.ruleId);
+    if (rule && !rule.excludedDates.includes(task.occurrenceDate)) rule.excludedDates.push(task.occurrenceDate);
+    task.ruleId = task.occurrenceDate = null;
+  }
+  // Moving a finished task into Waiting explicitly reopens it. Merely
+  // editing notes on a completed follow-up must leave it complete.
+  if (task.completed && !hasFollowUp(task)) {
+    task.completed = false;
+    task.completedAt = null;
+  }
+  if (task.date !== date) delete task.rolledFrom;
+  task.waitingOn = name;
+  task.date = date;
+}
+
+function setTaskDay(task, date) {
+  if (task.date !== date && task.waitingOn) delete task.rolledFrom;
+  if (!task.date || !date) delete task.waitingOn;
+  task.date = date;
+}
+
+export function stopWaiting(task, date) {
+  setTaskDay(task, date);
+  delete task.waitingOn;
+}
+
 export function tasksInList(state, listId) {
   const tasks = state.tasks.filter(task => task.listId === listId && !task.skipped);
   const nextOccurrences = new Map();
@@ -270,6 +314,9 @@ export function validateState(state) {
   for (const list of state.lists) check(id(list.id) && groups.has(list.groupId) && text(list.name, 80) && list.name.trim(), 'Invalid list.');
   for (const task of state.tasks) {
     check(id(task.id) && text(task.title, 1000) && task.title.trim() && text(task.notes, 50000), 'Invalid task text.');
+    // Legacy clients can clear the day without knowing this optional field.
+    // Treat such tasks as unscheduled, never as active follow-ups.
+    check(task.waitingOn === undefined || validPerson(task.waitingOn), 'Invalid person for a follow-up.');
     check((task.date === null || validDate(task.date)) && (task.listId === null || lists.has(task.listId)), 'A task must belong to a valid date or list, or the Inbox.');
     check(['dayOrder', 'listOrder'].every(key => task[key] === undefined || Number.isFinite(task[key])), 'Invalid task order.');
     check(typeof task.completed === 'boolean' && Number.isFinite(task.order), 'Invalid task state.');
@@ -370,13 +417,13 @@ export function moveTask(state, id, location, targetId = null, after = false) {
   if (targetId === id) return;
   let matches;
   if (location.startsWith('date:') && validDate(location.slice(5))) {
-    task.date = location.slice(5);
+    setTaskDay(task, location.slice(5));
     matches = item => item.date === task.date;
   } else if (location.startsWith('list:') && state.lists.some(list => list.id === location.slice(5))) {
     task.listId = location.slice(5);
     matches = item => item.listId === task.listId;
   } else if (location === 'inbox') {
-    task.date = null;
+    setTaskDay(task, null);
     task.listId = null;
     matches = isInboxTask;
   } else throw new Error('The destination is no longer available.');
