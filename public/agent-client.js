@@ -13,7 +13,7 @@ export async function requestPairing(call = agentRpc) {
 }
 
 export async function agentRpc(action, args) {
-  if (!['start', 'claim', 'read', 'disconnect', 'change'].includes(action) || config.mode !== 'cloud') {
+  if (!['start', 'claim', 'read', 'poll', 'disconnect', 'change'].includes(action) || config.mode !== 'cloud') {
     throw new Error('Agent access unavailable.');
   }
   const response = await fetch(config.supabaseUrl + '/rest/v1/rpc/daybook_agent_' + action, {

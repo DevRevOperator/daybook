@@ -865,16 +865,30 @@ function downloadJSON(value, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function payloadSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  return bytes < 1024 ** 2 ? (bytes / 1024).toFixed(1) + ' KiB' : (bytes / 1024 ** 2).toFixed(1) + ' MiB';
+}
+
 function dataDialog() {
-  openDialog('Backups & data', `<p class="hint">${isCloud ? 'Your planner is stored in your private Supabase account. Daybook keeps up to 30 daily save-point snapshots and 20 pre-import snapshots in that database. These are not a separate off-site backup; export a copy for independent recovery.' : 'Your tasks are saved in a SQLite database on this Mac, with 30 daily backups in .data/backups.'}</p>
+  openDialog('Backups & data', `<p class="hint">${isCloud ? 'Daybook keeps up to 30 daily snapshots and 20 pre-import snapshots in your Supabase database. Export a copy for independent recovery.' : 'Your tasks are saved in a SQLite database on this Mac, with 30 daily backups in .data/backups.'}</p>
+    ${isCloud ? '<p class="hint" id="cloud-usage" role="status">Checking storage…</p>' : ''}
     <div class="section-label">Take a copy</div><button class="primary" data-action="export">Export Daybook backup</button>
     <div class="section-label">Restore a backup</div><p class="hint">Import a Daybook JSON backup to replace this planner. A copy of your current data is saved before importing.</p><button class="secondary" data-action="import">Choose backup file</button>
     ${isCloud ? '<div class="section-label">Cloud snapshots</div><div id="cloud-backups" class="hint">Loading snapshots…</div>' : ''}`, true);
   if (isCloud) {
     const list = dialog.querySelector('#cloud-backups');
+    const usage = dialog.querySelector('#cloud-usage');
+    request('/api/usage').then(info => {
+      if (!usage.isConnected) return;
+      usage.textContent = `Planner JSON ${payloadSize(info.plannerBytes)} · ${info.snapshots} snapshots ${payloadSize(info.snapshotBytes)}. Snapshot sizes count shared data once. Database overhead is excluded.`;
+    }).catch(() => { if (usage.isConnected) usage.textContent = 'Storage sizes unavailable.'; });
     request('/api/backups').then(items => {
       if (!list.isConnected) return;
-      list.innerHTML = items.length ? items.map(item => `<button class="backup-row" data-action="download-backup" data-id="${item.id}">${escape(new Date(item.created_at).toLocaleString())}<small>${item.reason === 'before-import' ? 'Before import' : 'Daily snapshot'} · revision ${item.revision}</small></button>`).join('') : 'Snapshots appear after your planner changes.';
+      list.innerHTML = items.length ? items.map(item => {
+        const label = item.reason === 'before-relational' ? 'Before database migration' : item.reason === 'before-import' ? 'Before import' : 'Daily snapshot';
+        return `<button class="backup-row" data-action="download-backup" data-id="${item.id}">${escape(new Date(item.created_at).toLocaleString())}<small>${label} · revision ${item.revision}</small></button>`;
+      }).join('') : 'Snapshots appear after your planner changes.';
     }).catch(error => { if (list.isConnected) list.textContent = error.message; });
   }
 }
@@ -913,7 +927,7 @@ async function refresh() {
   if (pending || habitOrder.active()) return;
   try {
     if (followToday()) render();
-    const result = await request(endpoint());
+    const result = await request(isCloud ? endpoint() + '&since=' + revision : endpoint());
     if (syncPaused) { syncPaused = false; updateStatus(); }
     if (!pending && !habitOrder.active() && result.revision > revision) {
       state = result.state;

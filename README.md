@@ -8,7 +8,9 @@ The hosted app is [Daybook](https://devrevoperator.github.io/daybook/), publishe
 
 `npm run build` builds only the public interface into `dist/`, using `cloud.config.json` for the Supabase URL and publishable key. The Pages workflow checks the personal repository owner before deployment. Planner data, backups, credentials, proprietary fonts, and local design concepts are excluded from Git and the build.
 
-Cloud saves require sign-in and database authorization. Each user has a separate versioned planner document. Conflicting edits reload the current saved revision and ask you to repeat the change. A compatible habit check-in can be reapplied automatically to that revision. Cloud snapshots are recovery points within Supabase. Export a backup for independent storage.
+Cloud saves require sign-in and database authorization. Daybook keeps tasks, lists, recurring rules, habits and dated entries in separate private tables. Each planner has one revision shared by browsers and paired agents. An unchanged refresh checks that revision without downloading your planner. Conflicting edits reload the current revision and ask you to repeat the change. Compatible check-ins can be reapplied automatically.
+
+**Backups & data** shows the planner's JSON size and the stored snapshot payloads. Shared content counts once. These figures exclude database infrastructure, tables and indexes. Check the Supabase dashboard for total database use. The owner can download **Before database migration** to recover the original planner. Cloud snapshots stay inside Supabase. Export a backup for independent storage.
 
 ## Install on an iPhone
 

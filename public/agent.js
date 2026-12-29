@@ -9,6 +9,7 @@ const result = document.querySelector('#change-result');
 const tag = document.querySelector('.agent-tag');
 let storage, pairing, timer, countdown, busy = false, queued;
 let showingNumbers = false;
+let visibleFeed;
 
 function show(html) {
   if (dialog.open) dialog.close();
@@ -16,6 +17,7 @@ function show(html) {
   dialog.onclose = null;
   tag.textContent = 'Agent access';
   showingNumbers = false;
+  visibleFeed = null;
   clearTimeout(timer);
   clearInterval(countdown);
   content.innerHTML = html;
@@ -118,10 +120,13 @@ function reminders(data) {
     <ul>${habitRows.join('') || '<li>Nothing scheduled today</li>'}</ul>
     <h2>Open tasks · ${tasks.length}</h2><p class="agent-note">Overdue, today and the next seven days</p>
     <ul>${taskRows.join('') || '<li>No open tasks in this window</li>'}</ul>`}
-    <p class="agent-note">Checked ${new Date().toLocaleTimeString()} · Access ends ${new Date(expiresAt).toLocaleString()}</p>
+    <p class="agent-note">Checked <span id="checked-at">${new Date().toLocaleTimeString()}</span> · Access ends ${new Date(expiresAt).toLocaleString()}</p>
     <div class="agent-row"><button class="secondary" id="refresh">Refresh</button>
     <button class="danger" id="disconnect">Disconnect browser</button></div>`);
   showingNumbers = Boolean(data.canMeasure);
+  if (data.editing) visibleFeed = {
+    known_day: today, known_revision: data.editing.revision, known_measuring: showingNumbers
+  };
   tag.textContent = (data.editing ? 'Can edit' : 'Read only') + (showingNumbers ? ' · Habit numbers' : '');
   for (const button of content.querySelectorAll('[data-command]')) button.onclick = () => openEditor(data,button);
   content.querySelector('#refresh').onclick = () => run('check');
@@ -173,7 +178,12 @@ async function run(action) {
         return;
       }
     }
-    const data = await agentRpc('read', { session_secret: pairing.token });
+    // Revalidate access even with the editor open. The marker is in memory
+    // only, bound to this pairing and discarded when the page is hidden.
+    const marker = previousToken === pairing.token && !pairing.device && visibleFeed;
+    const data = marker
+      ? await agentRpc('poll', { session_secret: pairing.token, ...marker })
+      : await agentRpc('read', { session_secret: pairing.token });
     if (!data) {
       if (pairing.device && Date.parse(pairing.expiresAt) > Date.now()) return pending();
       await storage.clear();
@@ -185,6 +195,12 @@ async function run(action) {
       await storage.save(pairing);
     }
     if (document.hidden || !navigator.onLine) return show('Reopen online to check access.');
+    if (data.unchanged) {
+      if (!marker || marker !== visibleFeed) { queued ||= 'check'; return; }
+      content.querySelector('#checked-at').textContent = new Date().toLocaleTimeString();
+      timer = setTimeout(() => run('check'), Math.max(1000, Math.min(30000, Date.parse(pairing.expiresAt) - Date.now())));
+      return;
+    }
     // Continue checking permissions while an editor is open. Keep the original
     // version on the draft so stale writes still fail instead of being rebased.
     if (dialog.open && data.editing && pairing.token === previousToken && showingNumbers === Boolean(data.canMeasure)) {

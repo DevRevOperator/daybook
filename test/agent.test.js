@@ -27,7 +27,8 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     grant usage on schema auth to authenticated, anon;
     insert into auth.users values ('${alice}','alice@example.test',now()),('${bob}','bob@example.test',now()),('${stranger}','other@example.test',now());
     alter default privileges in schema public grant execute on functions to anon, authenticated;`);
-  for (const file of ['202611260001_daybook.sql', '202612230001_agent_pairing.sql', '202612290001_agent_edits.sql', '202612290002_agent_measurements.sql']) {
+  for (const file of ['202611260001_daybook.sql', '202612230001_agent_pairing.sql', '202612290001_agent_edits.sql',
+    '202612290002_agent_measurements.sql', '202612290003_relational_storage.sql', '202612290004_relational_cutover.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'));
   }
   await db.exec("insert into daybook_private.allowed_emails values ('alice@example.test'),('bob@example.test')");

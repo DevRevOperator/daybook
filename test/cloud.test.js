@@ -13,11 +13,15 @@ test('cloud database isolates accounts and protects revisioned saves, captures, 
   const stranger = '00000000-0000-4000-8000-000000000003';
   try {
     await db.exec(`create role anon; create role authenticated; create schema auth;
-      create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz);
+      create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz, deleted_at timestamptz, banned_until timestamptz);
       create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
       grant usage on schema auth to authenticated, anon;
       insert into auth.users values ('${alice}','alice@example.test',now()),('${bob}','bob@example.test',now()),('${stranger}','stranger@example.test',now());`);
-    await db.exec(await readFile(new URL('../supabase/migrations/202611260001_daybook.sql', import.meta.url), 'utf8'));
+    for (const file of ['202611260001_daybook.sql','202612230001_agent_pairing.sql',
+      '202612290001_agent_edits.sql','202612290002_agent_measurements.sql','202612290003_relational_storage.sql',
+      '202612290004_relational_cutover.sql']) {
+      await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'));
+    }
     await db.exec("insert into daybook_private.allowed_emails values ('alice@example.test'),('bob@example.test');");
     const login = async id => { await db.exec('reset role'); await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id || '']); await db.exec(`set role ${id ? 'authenticated' : 'anon'}`); };
     const rpc = async (name, args = {}) => {
@@ -55,7 +59,11 @@ test('cloud database isolates accounts and protects revisioned saves, captures, 
       assert.equal(stale.status, 409);
       assert.deepEqual(stale.body.state.habits, next.habits);
       assert.deepEqual((await store.load()).state.habits, next.habits);
-      assert.deepEqual((await store.handle('/api/export')).body.state.habits, next.habits);
+      const [exported] = (await store.handle('/api/export')).body.state.habits;
+      const {goalHistory, ...original} = exported;
+      assert.deepEqual(original, next.habits[0]);
+      assert.equal(goalHistory[0].goal, 20);
+      assert.equal(goalHistory[0].unit, 'pages');
     });
     await t.test('capture retries add exactly one task and preserve a concurrent edit', async () => {
       const capture={capture_id:'capture-00000000-0000-4000-8000-000000000010',capture_title:'Inbox task',capture_notes:'A note'};
@@ -168,6 +176,32 @@ test('cloud database isolates accounts and protects revisioned saves, captures, 
       const otherDate = { ...habitReading(initial.state, 'walk', '2026-11-26'), value:0 };
       await savePlannerChange(initial, otherDate, writer(second), today);
       assert.deepEqual((await store.load()).state.habits[1].measurement.values, { [today()]:4800, '2026-11-26':0 });
+    });
+    await t.test('an unchanged poll still maintains future dates and rolls over at planner midnight', async () => {
+      await login(alice);
+      let time = '2026-11-27T18:29:00Z';
+      const browser = new CloudStore(client,{owner:alice,now:() => new Date(time),timeZone:'UTC'});
+      const start = await browser.load();
+      const state = newState('2026-11-27');
+      state.settings.timeZone = 'Asia/Kolkata';
+      state.rules.push({id:'r1',title:'Daily',notes:'',start:state.lastRollover,frequency:'daily',
+        interval:1,weekdays:[],excludedDates:[],paused:false,listId:'projects'});
+      state.tasks.push({id:'unsent',title:'Carry over',date:state.lastRollover,notes:'',order:0,
+        completed:false,color:'',listId:'projects'});
+      const initial = await browser.handle('/api/state',{method:'PUT',body:JSON.stringify({state,revision:start.revision})});
+      assert.equal(initial.status,200);
+      const current = initial.body;
+      const unchanged = await browser.load(null,current.revision);
+      assert.deepEqual(unchanged,{unchanged:true,revision:current.revision});
+      const future = await browser.load('2027-02-08',current.revision);
+      assert.equal(future.state.rules[0].generatedThrough,'2027-02-08');
+      time = '2026-11-27T18:31:00Z';
+      const rolled = await browser.load('2027-02-08',future.revision);
+      assert.equal(rolled.state.lastRollover,'2026-11-28');
+      assert.equal(rolled.state.tasks[0].date,'2026-11-28');
+      assert.equal(rolled.state.tasks[0].listId,'projects');
+      assert.equal(rolled.state.tasks.filter(task => task.id==='r1@2026-11-28').length,1);
+      assert.deepEqual(await browser.load(null,rolled.revision),{unchanged:true,revision:rolled.revision});
     });
   } finally { await db.close(); }
 });

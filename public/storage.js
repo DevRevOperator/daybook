@@ -35,7 +35,7 @@ export async function initializeStorage() {
   // Waiting for the person to sign in has no deadline; only network startup does.
   if (!session) session = await showSignIn(redirectError || restored.error);
   user = session.user;
-  store = new CloudStore(client);
+  store = new CloudStore(client, { owner: user.id });
   if (sessionStorage.getItem('daybook.captureAfterSignIn') === '1') {
     sessionStorage.removeItem('daybook.captureAfterSignIn');
     const url = new URL(location.href); url.searchParams.set('capture', '1'); url.hash = '';

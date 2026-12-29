@@ -55,7 +55,7 @@ The browser exposes labelled controls, stable item IDs and command names in the 
 
 When `canMeasure` is true, a reader sees progress for today’s scheduled habits in `habits`. An editor sees it on active habits in `editing.habits`. The optional `measurement` contains `unit`, `goal`, `todayValue`, `remaining` and summaries under `stats.days7`, `stats.days30` and `stats.allTime`. A missing value is null and zero counts. Each summary includes `logged`, `average` and `atGoal` measured against the current goal. Only today’s absolute reading is exposed individually. The agent cannot change the unit or goal, delete values, set a date, or retrieve raw history. Revoking editing makes shared numbers view-only. Turning off number sharing also blocks subsequent number writes.
 
-Habit notes and dated reflections are optional fields in the owner's versioned planner. They sync with the planner and are included in owner exports and backups. Both agent projections omit these fields.
+Habit notes and dated reflections have private tables and are included in owner exports and backups. Both agent projections omit these fields. An editor's refresh can return just an unchanged marker. Every refresh checks the grant, the owner, the local day, both permissions and the revision. The marker stays in memory and clears when the page is hidden.
 
 Review last access and revoke individual grants in **Connected agents**. The agent can also disconnect itself. Revocation blocks subsequent reads. The open page rechecks approximately every 30 seconds while visible. Anyone controlling the paired browser or holding its session credential can read the same information until revocation or expiry. Revoking cannot erase copies a provider already received. Keep all sites under the same Pages origin trusted because browser storage is shared by origin.
 
@@ -74,7 +74,32 @@ The browser uses PKCE, exchanges the callback code through the Supabase SDK, and
 
 Before switching daily use, verify the approved login, callback failure recovery, the unchanged account ID, saved tasks after reload, and a cloud export against the migration backup. A new unapproved account must remain unable to register or access planner RPCs. Email delivery is not needed for routine Google login; custom SMTP is only needed if emailed sign-in or recovery is offered separately.
 
-The database stores one versioned planner document per account, preserving the existing task IDs and structure. SQL functions serialize writes and reject stale revisions. Capture retries are idempotent. Browser clients can read only their own rows and cannot write tables directly. Scheduling and rollover use the stored planner timezone, rather than the deployment machine's date.
+## Relational cloud storage
+
+PostgreSQL 17 or later is required for the two relational migrations. The app still accepts the version 2 planner format. SQL functions assemble it at the API boundary. The public planner row holds the account ID, revision, last update and document size. Browsers have no direct write access. Keep the `daybook` and `daybook_private` schemas outside the exposed API schemas.
+
+| Private tables in `daybook` | Responsibility |
+| --- | --- |
+| `user_preferences`, `groups`, `lists` | Planner settings, timezone, rollover date and ordered lists including Projects |
+| `recurrence_rules`, `tasks` | Schedules and occurrences, list membership, independent date and list order, notes and completion |
+| `habits`, `habit_schedules` | Habit names, periods, order, schedule changes and pauses |
+| `habit_logs` | One row per owner, habit and day with a checkmark or a reading. Zero is a reading. Streaks are calculated from logs and schedules. |
+| `habit_goals` | Goal, unit and tracking status by effective day. Existing goals start on migration day. The last edit on a planner day wins. |
+| `habit_notes`, `habit_reflections` | Habit-level observations and dated journal entries |
+| `backup_parts`, `backup_blocks` | Per-account references to shared snapshot content |
+| `migration_source` | Original planner row preserved at cutover, available to the owner as snapshot 0 |
+
+Owner refreshes use `daybook_poll` with the cached account and revision. A new day or a later scheduling horizon still triggers maintenance. Ordinary task edits, habit edits and daily entries use `daybook_apply`. Structural changes, imports, maintenance and older clients use the full save path. All paths share a per-owner lock and reject stale revisions. Capture retries are idempotent. Time calculations use the saved planner timezone. Owner exports include `goalHistory` for tracked habits. The existing statistics still compare readings with the current goal.
+
+### Upgrade and recovery
+
+1. Run `npm test` with synthetic data. Confirm the target database and check that there are no other dependencies on the old planner table. Use a private SQL editor session. Do not copy production data, credentials or grants into fixtures or Git.
+2. Apply `202612290003_relational_storage.sql` once. It creates the private tables and helpers while the old app remains usable.
+3. Rehearse `202612290004_relational_cutover.sql` by replacing only its final `commit;` with `rollback;` in the SQL editor. Run the whole transaction. A lock timeout, unexpected publication, unequal document, changed snapshot or grant, or invalid privilege aborts it. Resolve any failure before proceeding.
+4. Run the unchanged cutover transaction once. The original table moves intact to the private schema. Every document, revision and timestamp must match before commit. Existing snapshot contents, agent grants, expiry and permissions are checked inside the database. No repair or manual re-pairing is required on success.
+5. Confirm the counts and checks with [the read-only verification query](supabase/verify-relational.sql) immediately after cutover. A later revision can legitimately differ from the migration copy. Confirm authorized access and denial of anonymous owner requests. Deploy the Pages client only after these checks.
+
+If the transaction fails, roll it back and keep the previous client. After a successful cutover the previous Pages client still works with the new database and preserves subsequent writes. For a data restore, first export the latest planner. Select the intended snapshot in **Backups & data** and review the downloaded JSON before importing it. Import replaces the current state and creates a pre-import snapshot. Snapshot 0 stays outside normal rotation. Never overwrite later work by automatically copying the migration source back.
 
 ## Move existing tasks
 
@@ -88,7 +113,7 @@ The database stores one versioned planner document per account, preserving the e
 5. Verify task IDs, notes, completion, list membership, recurrence, preferences, and counts. Check persistence after a reload and in a second signed-in session.
 6. Switch daily use and the Mac capture shortcut only after the hosted migration is verified. Keep the original local database as recovery material; do not delete it automatically.
 
-The cloud database retains up to 30 daily save-point snapshots and 20 pre-import snapshots. These snapshots share the database's failure domain and are **not independent off-site backups**. Keep periodic exported recovery copies separately. A snapshot is taken when the planner changes; this is not a scheduled unattended backup service.
+The cloud database retains up to 30 daily snapshots and 20 pre-import snapshots. The first change on a UTC day saves the previous state. Imports also save a recovery point. New snapshots reuse identical blocks within an account and verify the reconstructed document before accepting a write. Older snapshots remain readable until normal rotation. These copies share the database's failure domain. Keep periodic exports separately for independent recovery.
 
 ## Mac shortcut
 

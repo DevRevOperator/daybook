@@ -300,6 +300,17 @@ export function validateState(state) {
         check(m.values && typeof m.values === 'object' && !Array.isArray(m.values) &&
           Object.entries(m.values).every(([date, value]) => validDate(date) && validAmount(value)), 'Invalid daily habit value.');
       }
+      // Dated goals travel with exports only. Routine saves keep the current
+      // measurement settings and let the database preserve older goal rows.
+      if (habit.goalHistory !== undefined) {
+        const history = habit.goalHistory;
+        check(habit.measurement && Array.isArray(history) && history.length > 0 &&
+          history.every((entry, index) => validDate(entry?.from) && (!index || entry.from > history[index-1].from) &&
+            typeof entry.enabled === 'boolean' && text(entry.unit, 24) && entry.unit && entry.unit.trim() === entry.unit &&
+            (entry.goal === null || (validAmount(entry.goal) && entry.goal > 0))) &&
+          ['unit', 'enabled', 'goal'].every(field => history.at(-1)[field] === habit.measurement[field]),
+        'Invalid habit goal history.');
+      }
       if (habit.notes !== undefined) {
         const notes = habit.notes;
         check(notes && typeof notes === 'object' && !Array.isArray(notes) &&
