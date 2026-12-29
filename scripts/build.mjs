@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile, copyFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { versionClient } from './version-client.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const out = join(root, 'dist');
@@ -35,4 +36,5 @@ await writeFile(join(out,'fonts/fonts.css'), `
 await writeFile(join(out,'config.js'), `export default ${JSON.stringify({mode:'cloud',supabaseUrl:config.supabaseUrl,publishableKey:config.publishableKey})};\n`);
 await writeFile(join(out,'.nojekyll'),'');
 await build({ stdin:{contents:"export { createClient } from '@supabase/supabase-js';",resolveDir:root,sourcefile:'supabase-entry.js'},outfile:join(out,'vendor/supabase.js'),bundle:true,format:'esm',platform:'browser',target:'es2022',minify:true });
-console.log(`Built GitHub Pages app for ${config.githubOwner}. No task data or private fonts are included.`);
+const version = await versionClient(out);
+console.log(`Built GitHub Pages app ${version} for ${config.githubOwner}. No task data or private fonts are included.`);
