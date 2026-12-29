@@ -20,7 +20,7 @@ await mkdir(join(out, 'vendor'), { recursive: true });
 for (const name of [
   'index.html', 'styles.css', 'habits.css', 'mobile.css', 'app.js', 'mobile.js', 'ui.js', 'habits.js', 'waiting.js',
   'habit-order.js', 'habit-measurements.js', 'model.js', 'preferences.js', 'storage.js', 'sync.js', 'cloud-store.js', 'auth.js',
-  'agent.js', 'agent-client.js', 'agent-editor.js', 'connected-agents.js', 'agents.css', 'habit-notes.js',
+  'agent.js', 'agent-client.js', 'agent-editor.js', 'agent-planner.js', 'connected-agents.js', 'agents.css', 'habit-notes.js',
   'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'sw.js'
 ]) await copyFile(join(root, 'public', name), join(out, name));
 const agentPage = await readFile(join(root, 'public', 'agent.html'), 'utf8');

@@ -365,7 +365,7 @@ export function validateState(state) {
             ? value && typeof value === 'object' && !Array.isArray(value) &&
               Object.entries(value).every(([date, entry]) => validDate(date) && text(entry, 4000))
             : ['cue', 'craving', 'behaviour', 'reward'].includes(key) && text(value, 500)),
-        'Invalid private habit notes.');
+        'Invalid habit notes.');
       }
       check(habit.period === undefined || (typeof habit.period === 'string' && Object.hasOwn(habitPeriods, habit.period)), 'Invalid habit time of day.');
       check(Array.isArray(habit.schedules) && habit.schedules.length > 0, 'Missing habit schedule.');

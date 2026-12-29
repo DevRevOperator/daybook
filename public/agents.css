@@ -52,7 +52,7 @@
 .agent-tools li:has(.agent-progress) .agent-buttons { margin-top: 6px; flex-wrap: wrap; justify-content: flex-start; }
 #agent-editor strong { overflow-wrap: anywhere; }
 .agent-tools summary { padding: 14px 0; color: var(--muted); cursor: pointer; font-size: 14px; }
-#agent-editor { padding: 24px; max-width: min(420px,94vw); }
+#agent-editor { padding: 24px; max-height: 92dvh; width: min(450px,94vw); max-width: 94vw; }
 #agent-editor h2 { margin: 0 0 20px; font-size: 22px; }
 #agent-editor .field input, #agent-editor .field select { font-size: 16px; }
 #agent-editor .actions { justify-content: flex-end; margin: 16px 0 0; }
@@ -64,4 +64,33 @@
 @media (max-width: 440px) {
   .agent-tools li { align-items: start; flex-wrap: wrap; }
   .agent-tools li > div:first-child { min-width: 50%; }
+}
+
+/* The agent page leads with actionable reminders. Details remain available
+   through labelled controls in the same authenticated browser. */
+.plan-tools .agent-buttons { flex-wrap: wrap; }
+.plan-tools > .agent-buttons button { padding: 8px 12px; }
+.plan-tools h2 > span { color: var(--muted); font-size: 13px; margin-left: 4px; }
+.plan-tools .plan-habit { display: block; }
+.plan-habit .agent-buttons { justify-content: flex-start; margin-top: 8px; }
+.plan-waits { margin: 20px 0 28px; background: var(--shelf); border-radius: 12px; padding: 16px; }
+.plan-waits h2:first-child { margin-top: 0; }
+.plan-waits [data-field=waitingOn] { color: var(--ink); font-weight: 600; }
+.plan-waits [data-status=today] small, .plan-waits [data-status=overdue] small { color: var(--accent); }
+.plan-waits li:last-child { border: 0; }
+.plan-waits .secondary { background: var(--paper); }
+.plan-note p, #agent-editor [data-field=reflection] { white-space: pre-wrap; font-size: 14px; }
+.plan-note summary { padding: 5px 0; }
+.plan-tools > details, #agent-editor details { border-bottom: 1px solid var(--line); }
+#agent-editor summary { padding: 14px 0; font-size: 14px; cursor: pointer; }
+#agent-editor textarea { font-size: 15px; }
+#agent-editor fieldset { margin: 10px 0; }
+#agent-editor [data-command^=delete_], #agent-editor [data-command=stop_rule] { color: #a83442; margin-top: 12px; }
+#agent-editor fieldset[hidden] { display: none; }
+#agent-editor label.field { min-width: 0; }
+#agent-editor .actions { flex-wrap: wrap; }
+@media(max-width: 440px) {
+  .agent-page main { padding: 22px 16px 36px; }
+  #agent-editor { padding: 18px; }
+  #agent-editor textarea { font-size: 16px; }
 }

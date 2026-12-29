@@ -39,7 +39,7 @@ Open <http://127.0.0.1:4399>. Keep the terminal running while using the app. Con
 - Organize habits into **Morning**, **Afternoon**, **Evening**, **Night**, and **Other**. Existing habits start in Other. Drag the six dots beside a habit, or click them for move options. Use **Manage habits** to arrange the entire routine, including habits that are off today. The same order applies to all dates and browsers. Changing a section leaves check-ins, schedules and streaks intact.
 - Habits share the planner’s sync, undo, export, and backup features. Earlier backups without a habits field leave your habits intact when imported. Check-ins never generate tasks or roll over.
 - For a new or existing habit, turn on **Track a number**, enter a unit such as steps and an optional daily goal, then save. On a scheduled day, tap **Log steps** or the saved number to enter, correct or clear that day’s total. You control the completion checkbox and streak independently. The 7-day, 30-day and all-time averages include logged zeros and skip empty days. Habit details also show monthly totals and daily values. Turning tracking off preserves history. Once a value is logged, its unit stays fixed.
-- Under **Connected agents → Habit numbers**, you can share units, daily goals, today’s values and progress summaries with a specific paired browser. This starts off for every pairing. An agent with both editing and number access can replace today's total on scheduled habits. Check-ins are separate. Only the owner can change goals or units, clear a value or edit historical readings.
+- Under **Connected agents → Habit numbers**, you can share units, daily goals, today’s values and progress summaries with a specific paired browser. This starts off for every pairing. An agent with both editing and number access can replace today's total on scheduled habits. Check-ins are separate. Changing goals or units, clearing values and editing past days require owner sign-in or full planner access.
 - Sign in with the same account in each browser. Daybook stores completed dates and schedule history in the planner and recalculates streaks using the shared planner time zone. An open checklist or habit history checks for changes every five seconds while visible and when the window regains focus. Wait for **Saved to cloud** before closing the page. If a check-in fails, reconnect and check its status before trying again.
 
 - Daily planner with 1, 3, 5, and 7-day views, date picker, Today, and day/page navigation.
@@ -62,7 +62,15 @@ On desktop, choose **Waiting** beside Inbox and select **New follow-up**. Enter 
 
 The follow-up date replaces the scheduled day. The same task keeps its notes and list, appears on the chosen day, and follows your rollover preference. For recurring tasks, only the selected occurrence becomes a separate follow-up. Search by name to find it again.
 
-If the reply arrives early, check the task off or switch off waiting to bring it back to Today. If you still need a reply, change the follow-up date. Daybook never contacts the person. The person field and notes stay out of paired-agent feeds. Task titles and dates follow the existing sharing settings.
+If the reply arrives early, check the task off or switch off waiting to bring it back to Today. If you still need a reply, change the follow-up date. Daybook never contacts the person. Only browsers with **Full planner access** can see or edit the person field and notes. Task titles and dates follow the existing sharing settings.
+
+## Connected agents
+
+1. Have the agent open the [agent page](https://devrevoperator.github.io/daybook/agent.html) in a dedicated browser that keeps site data. Keep your Google account out of that browser. Approve its fresh code in **Preferences → Connected agents** on your own device. Each new pairing starts with read-only reminders for up to 30 days.
+2. To delegate the whole planner, find that specific browser, expand **Full planner access**, and confirm. Anyone using it can read and edit tasks, including Inbox, notes, follow-ups, lists, groups and recurring schedules, as well as habits, goals, history and reflections. They can remove tasks, lists and groups, stop recurrences and archive habits. Sign-in, preferences, permission management and backups stay with the owner.
+3. Have the agent reload the page in the same profile. **Follow up now** shows overdue and current follow-ups with the person, task and date. **Upcoming follow-ups** includes later dates beyond the next week. Use **New follow-up** to create one or **Edit** to change the name or date, clear the name, or complete it. Set the reminder schedule in your agent. Daybook does not run the agent or send messages.
+
+Use **Return to read-only** to turn off all editing, notes, contact names and habit numbers. **Revoke access** disconnects the browser. Revocation stops future requests and cannot recall data already seen. Review the last action and edit count in **Connected agents**. Up to ten recovery points for removals and recurring schedule changes appear as **Before agent change** in **Backups and data**.
 
 ## Mac quick capture
 

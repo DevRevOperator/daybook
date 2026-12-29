@@ -7,7 +7,7 @@ import { dateInTimeZone, addDays, newState, habitStreak, validateState } from '.
 import { phoneMenu } from '../public/mobile.js';
 
 test('agent page is independent of owner authentication', async () => {
-  const source = await Promise.all(['agent.html', 'agent-client.js', 'agent.js'].map(file =>
+  const source = await Promise.all(['agent.html', 'agent-client.js', 'agent.js', 'agent-editor.js', 'agent-planner.js'].map(file =>
     readFile(new URL('../public/' + file, import.meta.url), 'utf8')));
   assert.doesNotMatch(source.join(''), /storage\.js['"]|vendor\/supabase|location\.(search|hash)|localStorage|console\.|daybook_load/);
   assert.match(source[0], /Content-Security-Policy/);
@@ -28,7 +28,8 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     insert into auth.users values ('${alice}','alice@example.test',now()),('${bob}','bob@example.test',now()),('${stranger}','other@example.test',now());
     alter default privileges in schema public grant execute on functions to anon, authenticated;`);
   for (const file of ['202611260001_daybook.sql', '202612230001_agent_pairing.sql', '202612290001_agent_edits.sql',
-    '202612290002_agent_measurements.sql', '202612290003_relational_storage.sql', '202612290004_relational_cutover.sql']) {
+    '202612290002_agent_measurements.sql', '202612290003_relational_storage.sql', '202612290004_relational_cutover.sql',
+    '202612290005_agent_planner.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'));
   }
   await db.exec("insert into daybook_private.allowed_emails values ('alice@example.test'),('bob@example.test')");
@@ -96,7 +97,9 @@ test('browser approval, limited reminder access and revocation in Postgres', asy
     await assert.rejects(read(p.token), /permission denied/);
     const [grant] = await rpc('sessions');
     assert.ok(grant.pending);
-    assert.deepEqual(Object.keys(grant).sort(), ['approvedAt','canEdit','canMeasure','expired','expiresAt','id','lastCommand','lastReadAt','lastWriteAt','name','pending','reads','revokedAt','writes']);
+    assert.deepEqual(Object.keys(grant).sort(), ['approvedAt','canEdit','canMeasure','canPlan','expired','expiresAt','id','lastCommand','lastReadAt','lastWriteAt','name','pending','reads','revokedAt','writes']);
+    assert.equal(grant.canPlan,false);
+    assert.equal(await rpc('set_planner',{session_id:grant.id,enabled:true}),false);
     assert.equal(grant.canMeasure, false);
     assert.equal(await rpc('set_measurements',{session_id:grant.id,enabled:true}),false);
     assert.equal(grant.canEdit,false);

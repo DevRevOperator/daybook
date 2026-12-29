@@ -4,21 +4,30 @@ import { manageAgents } from './storage.js';
 const when = iso => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const active = session => !session.revokedAt && !session.expired;
 const operations = {create_task:'Added a task', edit_task:'Edited a task', create_habit:'Added a habit',
-  edit_habit:'Edited a habit', check_habit:'Updated a check-in', log_habit_value:'Updated a habit number'};
+  edit_habit:'Edited a habit', check_habit:'Updated a check-in', log_habit_value:'Updated a habit number',
+  edit_habit_day:'Edited a habit day', delete_task:'Removed a task', create_group:'Added a group', edit_group:'Edited a group',
+  delete_group:'Removed a group', create_list:'Added a list', edit_list:'Edited a list', delete_list:'Removed a list',
+  create_rule:'Added a recurring task', edit_rule:'Changed a recurring schedule', stop_rule:'Stopped a recurring schedule'};
 
-function entry(session) {
+export function entry(session) {
   const status = session.revokedAt ? 'Revoked' : session.expired ? 'Expired'
-    : session.pending ? 'Waiting for browser' : session.canEdit ? 'Can edit' : 'Read only';
+    : session.pending ? 'Waiting for browser' : session.canPlan ? 'Full planner' : session.canEdit ? 'Can edit' : 'Read only';
   return `<article>
     <div class="agent-row"><strong>${escape(session.name)}</strong><span>${status}</span></div>
     <div>Approved ${when(session.approvedAt)}</div>
     <div>${session.lastReadAt ? `Last read ${when(session.lastReadAt)} · ${session.reads} total` : 'No reads yet'}</div>
-    ${session.lastWriteAt ? `<div>${operations[session.lastCommand]} · ${when(session.lastWriteAt)} · ${session.writes} edits</div>` : ''}
+    ${session.lastWriteAt ? `<div>${operations[session.lastCommand] || 'Updated planner'} · ${when(session.lastWriteAt)} · ${session.writes} edits</div>` : ''}
     <div>${session.revokedAt ? 'Revoked ' + when(session.revokedAt)
       : (session.expired ? 'Expired ' : 'Expires ') + when(session.expiresAt)}</div>
-    ${active(session) && !session.pending ? `<details class="agent-permission">
+    ${active(session) && !session.pending ? `<details class="agent-permission" ${session.canPlan ? 'open' : ''}>
+      <summary>Full planner access · ${session.canPlan ? 'On' : 'Off'}</summary>
+      <p>Anyone using this browser can read and change tasks, people you’re waiting on, notes, lists, groups, recurring schedules, habits, goals, reflections and past entries. They can remove tasks, lists and groups. Account settings, backups and agent permissions stay with you.</p>
+      <button type="button" class="secondary" data-planner="${escape(session.id)}" data-enable="${!session.canPlan}"
+        aria-label="${session.canPlan ? 'Return to read-only for' : 'Allow full planner access for'} ${escape(session.name)}">${session.canPlan ? 'Return to read-only' : 'Allow full planner access'}</button>
+    </details>` : ''}
+    ${active(session) && !session.pending && !session.canPlan ? `<details class="agent-permission">
       <summary>Editing permissions</summary>
-      <p>Editors can see and update all open dated tasks and active habits. They can create both, reschedule or complete tasks, and change today’s check-ins. They can’t access notes, delete items or change recurring task rules.</p>
+      <p>Editors can create and update open dated tasks, active habits and today’s check-ins. Waiting names, notes, deletions and repeat rules require full planner access.</p>
       <button type="button" class="secondary" data-permission="${escape(session.id)}" data-enable="${!session.canEdit}"
         aria-label="${session.canEdit ? 'Make read-only' : 'Allow editing for'} ${escape(session.name)}">${session.canEdit ? 'Make read-only' : 'Allow task & habit editing'}</button>
     </details>
@@ -48,7 +57,7 @@ export function connectedAgents(body) {
         <input id="agent-name" required maxlength="48" placeholder="e.g. Dot"></label>
       <section class="agent-scope"><strong>Read only · 30 days</strong>
         <p>Unfinished task titles and dates through the next 7 days, including overdue tasks. Today’s habits, check-ins and streaks.</p>
-        <p>No notes, undated tasks, lists or backups. Editing and habit numbers are separate permissions you can enable once connected.</p></section>
+        <p>No names from Waiting, notes, undated tasks, lists or backups. Choose permissions for this browser after it connects.</p></section>
       <label class="agent-check"><input type="checkbox" required>
         <span>I requested this code and trust everyone who can use this browser to see these reminders.</span></label>
       <button class="primary">Approve read-only access</button>
@@ -84,6 +93,10 @@ export function connectedAgents(body) {
         }
         form.reset();
         message.textContent = 'Approved. The browser must connect before the code expires.';
+      } else if (action === 'set_planner') {
+        const changed = await manageAgents(action, args);
+        message.textContent = !changed ? 'This browser is no longer connected.' : args.enabled
+          ? 'Full planner access enabled. Reload the agent page to use it.' : 'This browser is back to read-only reminders. Habit numbers are off.';
       } else if (action === 'set_editing') {
         const changed = await manageAgents(action, args);
         message.textContent = !changed ? 'This browser is no longer connected.' : args.enabled
@@ -117,6 +130,12 @@ export function connectedAgents(body) {
   }
   refresh.onclick = () => load();
   list.onclick = event => {
+    const plan = event.target.closest('[data-planner]');
+    if (plan) {
+      const enabled = plan.dataset.enable === 'true';
+      if (enabled && !confirm(`Allow full planner access for ${plan.closest('article').querySelector('strong').textContent}? This includes follow-up names, notes, habit history and permission to remove tasks, lists and groups.`)) return;
+      return load('set_planner', {session_id:plan.dataset.planner, enabled});
+    }
     const numbers = event.target.closest('[data-numbers]');
     if (numbers) return load('set_measurements', { session_id: numbers.dataset.numbers, enabled: numbers.dataset.enable === 'true' });
     const button = event.target.closest('[data-permission]');

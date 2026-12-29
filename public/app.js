@@ -955,7 +955,7 @@ function payloadSize(bytes) {
 }
 
 function dataDialog() {
-  openDialog('Backups & data', `<p class="hint">${isCloud ? 'Daybook keeps up to 30 daily snapshots and 20 pre-import snapshots in your Supabase database. Export a copy for independent recovery.' : 'Your tasks are saved in a SQLite database on this Mac, with 30 daily backups in .data/backups.'}</p>
+  openDialog('Backups & data', `<p class="hint">${isCloud ? 'Daybook keeps up to 30 daily snapshots, 20 before imports and 10 before agent removals or recurring schedule changes. Export a copy for independent recovery.' : 'Your tasks are saved in a SQLite database on this Mac, with 30 daily backups in .data/backups.'}</p>
     ${isCloud ? '<p class="hint" id="cloud-usage" role="status">Checking storage…</p>' : ''}
     <div class="section-label">Take a copy</div><button class="primary" data-action="export">Export Daybook backup</button>
     <div class="section-label">Restore a backup</div><p class="hint">Import a Daybook JSON backup to replace this planner. A copy of your current data is saved before importing.</p><button class="secondary" data-action="import">Choose backup file</button>
@@ -970,7 +970,8 @@ function dataDialog() {
     request('/api/backups').then(items => {
       if (!list.isConnected) return;
       list.innerHTML = items.length ? items.map(item => {
-        const label = item.reason === 'before-relational' ? 'Before database migration' : item.reason === 'before-import' ? 'Before import' : 'Daily snapshot';
+        const label = item.reason === 'before-relational' ? 'Before database migration' : item.reason === 'before-import' ? 'Before import'
+          : item.reason === 'before-agent' ? 'Before agent change' : 'Daily snapshot';
         return `<button class="backup-row" data-action="download-backup" data-id="${item.id}">${escape(new Date(item.created_at).toLocaleString())}<small>${label} · revision ${item.revision}</small></button>`;
       }).join('') : 'Snapshots appear after your planner changes.';
     }).catch(error => { if (list.isConnected) list.textContent = error.message; });

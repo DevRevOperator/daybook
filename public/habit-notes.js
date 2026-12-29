@@ -12,8 +12,8 @@ export function habitNotes(habit, selected, today) {
   const notes = habit?.notes ?? {};
   const date = selected > today ? today : selected;
   return `<details class="habit-notes">
-    <summary>Notes & reflections <small>Private</small></summary>
-    <p class="hint" id="notes-privacy">Only in your planner and backups. Connected agents can’t read or edit these notes.</p>
+    <summary>Notes & reflections</summary>
+    <p class="hint" id="notes-privacy">Only agents you grant full planner access can read and edit these notes.</p>
     <fieldset aria-describedby="notes-privacy"><legend>Habit loop</legend>
       ${prompts.map(([key,label,example]) => `<label class="field"><span>${label}</span>
         <input type="text" name="${key}" maxlength="500" autocomplete="off"
